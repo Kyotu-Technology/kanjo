@@ -61,7 +61,7 @@ impl Store {
         if !existed {
             crate::paths::make_private_file(path)?;
         }
-        migrate(&mut conn, backup_dir)?;
+        migrate(&mut conn, path, key.as_ref(), backup_dir)?;
         catch_up_v1(&mut conn)?;
         Ok(Store { path: path.to_path_buf(), key, writer: Mutex::new(conn), readers: Mutex::new(Vec::new()) })
     }
@@ -190,7 +190,7 @@ fn set_wal(conn: &Connection) -> Result<()> {
     }
 }
 
-fn migrate(conn: &mut Connection, backup_dir: Option<&Path>) -> Result<()> {
+fn migrate(conn: &mut Connection, path: &Path, key: Option<&DbKey>, backup_dir: Option<&Path>) -> Result<()> {
     let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if current > SCHEMA_VERSION {
         return Err(Error::Invalid(format!(
@@ -200,13 +200,7 @@ fn migrate(conn: &mut Connection, backup_dir: Option<&Path>) -> Result<()> {
     if current == SCHEMA_VERSION {
         return Ok(());
     }
-    if current > 0 {
-        if let Some(dir) = backup_dir {
-            crate::paths::create_private_dir(dir)?;
-            let name = format!("pre-migration-v{current}-{}.db", crate::time::now_ms());
-            vacuum_into(conn, &dir.join(name))?;
-        }
-    }
+    let mut copied = false;
     for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > current) {
         // Another process may open the same new database at the same moment;
         // the version is read again under the write lock.
@@ -215,6 +209,16 @@ fn migrate(conn: &mut Connection, backup_dir: Option<&Path>) -> Result<()> {
         if now >= *version {
             tx.commit()?;
             continue;
+        }
+        if current > 0 && !copied {
+            if let Some(dir) = backup_dir {
+                crate::paths::create_private_dir(dir)?;
+                // VACUUM cannot run inside a transaction; a second connection reads
+                // the committed state while this one holds the write lock.
+                let source = connect(path, key, false)?;
+                vacuum_into(&source, &dir.join(format!("pre-migration-v{now}-{}.db", crate::time::now_ms())))?;
+            }
+            copied = true;
         }
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", version)?;
@@ -351,6 +355,36 @@ mod tests {
             for r in results {
                 assert_eq!(r.unwrap(), SCHEMA_VERSION, "round {round}");
             }
+        }
+    }
+
+    #[test]
+    fn concurrent_opens_of_an_old_database_copy_it_once() {
+        for round in 0..8 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("kanjo.db");
+            {
+                let conn = connect(&path, Some(&DbKey::from_hex(KEY).unwrap()), false).unwrap();
+                conn.execute_batch(MIGRATIONS[0].1).unwrap();
+                conn.pragma_update(None, "user_version", 1).unwrap();
+            }
+            let backups = dir.path().join("backups");
+            let barrier = std::sync::Barrier::new(4);
+            let results: Vec<Result<i64>> = std::thread::scope(|s| {
+                let handles: Vec<_> = (0..4)
+                    .map(|_| {
+                        s.spawn(|| {
+                            barrier.wait();
+                            Store::open(&path, Some(DbKey::from_hex(KEY).unwrap()), Some(&backups)).and_then(|st| st.schema_version())
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            for r in results {
+                assert_eq!(r.unwrap(), SCHEMA_VERSION, "round {round}");
+            }
+            assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 1, "round {round}: one copy before the one migration");
         }
     }
 
