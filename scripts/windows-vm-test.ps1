@@ -55,6 +55,36 @@ function Wait-Health($label, $exeForStatus) {
     Log "service status: $(& $exeForStatus --lang en service status 2>&1 | Out-String)"
     Log "kanjo processes: $((Get-Process kanjo -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" }) -join '; ')"
     Log "server.json: $(Get-Content "$data\server.json" -Raw -ErrorAction SilentlyContinue)"
+    Serve-Diag $label
+}
+# Says why the launcher's server is not there: the mark of the web on the
+# executable, what "kanjo serve" prints when started directly, and whether the
+# launcher starts it once that mark is removed.
+function Serve-Diag($label) {
+    $vexe = Get-VbsExe
+    if (-not (Test-Path $vexe)) { Log "${label} diag: launcher names no existing exe ($vexe)"; return }
+    $vbs = "$env:LOCALAPPDATA\Kyotu\kanjo\service\kanjo-service.vbs"
+    Log "${label} diag: launcher: $((Get-Content $vbs -Raw) -replace "`r?`n", ' | ')"
+    $zone = (Get-Content -Path $vexe -Stream Zone.Identifier -ErrorAction SilentlyContinue) -join ' '
+    Log "${label} diag: Zone.Identifier of ${vexe}: [$zone]"
+    $so = "$env:TEMP\kanjo-serve-out.txt"; $se = "$env:TEMP\kanjo-serve-err.txt"
+    $p = Start-Process -FilePath $vexe -ArgumentList 'serve' -RedirectStandardOutput $so -RedirectStandardError $se -WindowStyle Hidden -PassThru
+    Start-Sleep 10
+    $h = ''; try { $h = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 'http://127.0.0.1:4747/api/v1/health').Content } catch { $h = "no answer ($_)" }
+    Log "${label} diag: kanjo serve started directly: exited=$($p.HasExited) code=$($p.ExitCode) health: $h"
+    Log "${label} diag: serve stdout: $((Get-Content $so -Raw -ErrorAction SilentlyContinue))"
+    Log "${label} diag: serve stderr: $((Get-Content $se -Raw -ErrorAction SilentlyContinue))"
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Start-Sleep 2 }
+    $w1 = Start-Process wscript.exe -ArgumentList "//Nologo `"$vbs`"" -PassThru; Start-Sleep 10
+    Log "${label} diag: launcher without //B: wscript exited=$($w1.HasExited) code=$($w1.ExitCode) windows: $((Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }) -join '; ') kanjo processes: $((Get-Process kanjo -ErrorAction SilentlyContinue | Measure-Object).Count)"
+    if (-not $w1.HasExited) { Stop-Process -Id $w1.Id -Force }
+    Get-Process kanjo -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+    if ($zone) {
+        Unblock-File $vexe
+        Start-Process wscript.exe -ArgumentList "//B //Nologo `"$vbs`""; Start-Sleep 10
+        $h = ''; try { $h = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 'http://127.0.0.1:4747/api/v1/health').Content } catch { $h = 'no answer' }
+        Log "${label} diag: launcher after Unblock-File: health: $h kanjo processes: $((Get-Process kanjo -ErrorAction SilentlyContinue | Measure-Object).Count)"
+    }
 }
 Log "=== start $(Get-Date -Format o) | $([Environment]::OSVersion.VersionString) | PowerShell $($PSVersionTable.PSVersion) | arch $env:PROCESSOR_ARCHITECTURE"
 $w = "$env:TEMP\kanjo-test"; New-Item -ItemType Directory -Force $w | Out-Null
@@ -119,6 +149,11 @@ for ($i = 0; $i -lt 8 -and (Get-Process kanjo -ErrorAction SilentlyContinue); $i
 Log "kanjo processes after uninstall: $((Get-Process kanjo -ErrorAction SilentlyContinue | Measure-Object).Count) (waited $i s)"
 Log "settings.json after uninstall: $(Get-Content "$claude\settings.json" -Raw)"
 Log "Run key after: [$((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Kanjo)]; kanjo processes: $((Get-Process kanjo -ErrorAction SilentlyContinue | Measure-Object).Count)"
+Log "--- 8b kanjo up again with the same copy on the data directory uninstall left"; Log (& $exe --lang en up --yes --no-open 2>&1 | Out-String)
+Wait-Health 'second up dashboard' $exe
+Log (& $exe --lang en uninstall --yes 2>&1 | Out-String)
+for ($i = 0; $i -lt 8 -and (Get-Process kanjo -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+Log "kanjo processes after the second uninstall: $((Get-Process kanjo -ErrorAction SilentlyContinue | Measure-Object).Count)"
 
 if (Test-Path "$share\winget") {
     Log "--- 9 winget"
