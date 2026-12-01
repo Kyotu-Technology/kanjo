@@ -62,7 +62,7 @@
       "Bash(git tag *)",
       "Bash(gh release *)",
       "Bash(gh workflow run *)",
-      "Bash(gh pr merge *)",
+      "Bash(gh pr merge *--admin*)",
       "Bash(gh issue edit *--add-label ready*)",
       "Bash(gh issue edit *--add-label later*)",
       "Bash(gh issue create *--label ready*)",
