@@ -77,7 +77,8 @@ cleanup() {
 	docker run --rm -v "$work":/w alpine:3 rm -rf /w/shared /w/seed >/dev/null 2>&1 || true
 	rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 mkdir -p "$work/shared/dist" "$work/shared/shots" "$work/seed" "$work/dl"
 if [ -n "$archive" ]; then

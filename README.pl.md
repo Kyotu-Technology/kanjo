@@ -109,7 +109,7 @@ Szczegóły są w [docs/privacy.md](docs/privacy.md), [modelu zagrożeń](docs/s
 
 ## Stan projektu
 
-Kanjo działa dla jednej osoby na jednym komputerze. CI testuje je na Ubuntu 24.04, macOS 15 i Windows Server 2025, jednolinijkową instalację na Linuksie uruchomiono na opublikowanym wydaniu, a całą ścieżkę od instalacji do odinstalowania z opublikowanym wydaniem przeszło na Windows 11 i na Ubuntu 24.04 z pulpitem GNOME, za każdym razem w maszynie wirtualnej. Opublikowanego wydania nie zainstalowano ręcznie na macOS, a `kanjo up` i usługi w tle nie uruchamiano ręcznie na Macu. Historia sięga tylko tak daleko, jak transkrypty, które są jeszcze na dysku, więc warto zainstalować Kanjo wcześnie. Sprawdzone platformy i znane ograniczenia opisuje [docs/status.md](docs/status.md).
+Kanjo działa dla jednej osoby na jednym komputerze. CI testuje je na Ubuntu 24.04, macOS 15 i Windows Server 2025, jednolinijkową instalację na Linuksie uruchomiono na opublikowanym wydaniu, a całą ścieżkę od instalacji do odinstalowania uruchomiono z opublikowanym wydaniem na Windows 11 i na Ubuntu 24.04 z pulpitem GNOME, za każdym razem w maszynie wirtualnej. Opublikowanego wydania nie zainstalowano ręcznie na macOS, a `kanjo up` i usługi w tle nie uruchamiano ręcznie na Macu. Historia sięga tylko tak daleko, jak transkrypty, które są jeszcze na dysku, więc warto zainstalować Kanjo wcześnie. Sprawdzone platformy i znane ograniczenia opisuje [docs/status.md](docs/status.md).
 
 ## Stworzone przez Kyotu Technology
 
