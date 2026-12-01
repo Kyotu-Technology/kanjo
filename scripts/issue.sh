@@ -89,13 +89,14 @@ gate() {
 	[ -n "$passed" ]
 }
 
-# First line "total <n>", then one line per check that has not passed. Prints
-# nothing when the checks cannot be read.
+# First line "total <n>", then one line per check that has not passed. A check
+# run again counts once: a pending run wins, then the latest; a run without a
+# time counts as the latest. Stops land when gh cannot read the checks.
 CHECKS='
 [.statusCheckRollup[] | {
 	name: (.name // .context),
 	key: ((.workflowName // "") + "/" + (.name // .context)),
-	at: (.startedAt // ""),
+	at: ((.completedAt // .startedAt // "") | if . == "" or startswith("0001-") then "9999" else . end),
 	bucket: (if .__typename == "StatusContext" then
 			(if .state == "SUCCESS" then "pass" elif .state == "ERROR" or .state == "FAILURE" then "fail" else "pending" end)
 		elif .status != "COMPLETED" then "pending"
