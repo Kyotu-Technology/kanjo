@@ -91,20 +91,36 @@ gate() {
 
 # First line "total <n>", then one line per check that has not passed. Prints
 # nothing when the checks cannot be read.
+CHECKS='
+[.statusCheckRollup[] | {
+	name: (.name // .context),
+	key: ((.workflowName // "") + "/" + (.name // .context)),
+	at: (.startedAt // ""),
+	bucket: (if .__typename == "StatusContext" then
+			(if .state == "SUCCESS" then "pass" elif .state == "ERROR" or .state == "FAILURE" then "fail" else "pending" end)
+		elif .status != "COMPLETED" then "pending"
+		elif .conclusion == "SUCCESS" then "pass"
+		elif .conclusion == "SKIPPED" or .conclusion == "NEUTRAL" then "skipping"
+		else "fail" end)
+}]
+| group_by(.key) | map(max_by([.bucket == "pending", .at]))
+| "total \(length)", (.[] | select(.bucket != "pass" and .bucket != "skipping") | "\(.bucket) \(.name)")'
+
 checks() {
-	gh pr checks "$1" --json name,bucket \
-		--jq '"total \(length)", (.[] | select(.bucket != "pass" and .bucket != "skipping") | "\(.bucket) \(.name)")' 2>/dev/null || true
+	gh pr view "$1" --json statusCheckRollup --jq "$CHECKS" || die "the checks of #$1 cannot be read"
 }
 
 wait_checks() {
 	tries=0
-	until checks "$1" | grep -q '^total [1-9]'; do
+	while :; do
+		out=$(checks "$1") || exit 1
+		printf '%s\n' "$out" | grep -q '^total [1-9]' && break
 		tries=$((tries + 1))
 		[ "$tries" -le 12 ] || die "no checks started on #$1"
 		sleep 10
 	done
 	gh pr checks "$1" --watch --interval 20 >/dev/null 2>&1 || true
-	result=$(checks "$1")
+	result=$(checks "$1") || exit 1
 	printf '%s\n' "$result" | grep -q '^total [1-9]' || die "the checks of #$1 cannot be read"
 	failed=$(printf '%s\n' "$result" | sed 1d)
 	[ -z "$failed" ] || {
