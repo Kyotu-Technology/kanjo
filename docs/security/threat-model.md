@@ -12,7 +12,7 @@ The **transcripts** under Claude Code's `projects` directory belong to Claude Co
 
 The **credentials**: the database key (in the OS keyring or `kanjo.key`), the API access token (`access.token`), the session cookie derived from it, the single-use login codes, and, when TLS is configured, the TLS private key.
 
-The **commands Kanjo controls**: the `statusLine` and hook entries in Claude Code's `settings.json`, the chained statusline command in `config.toml`, and the background service definition. Each of them is run by Claude Code or the operating system, so whoever can change them can run code as the user.
+The **commands Kanjo controls**: the `statusLine` and hook entries in Claude Code's `settings.json`, the chained statusline command in `config.toml`, and the background service definition. Each of them is run by Claude Code or the operating system, so whoever can change them can run code as the user. On Windows the service launcher turns off the downloaded-file check of the shell for its own process (`SEE_MASK_NOZONECHECKS`), because WinGet marks the executable as downloaded and the hidden launcher could not show the warning; `kanjo serve` inherits the variable and starts no program through the shell.
 
 The **integrity of what Kanjo reports**: the price table that turns tokens into dollars, the binary itself, and the audit log.
 

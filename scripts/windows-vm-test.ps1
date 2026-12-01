@@ -80,10 +80,13 @@ function Serve-Diag($label) {
     if (-not $w1.HasExited) { Stop-Process -Id $w1.Id -Force }
     Get-Process kanjo -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
     if ($zone) {
+        Get-Content -Path $vexe -Stream Zone.Identifier | Set-Content "$env:TEMP\kanjo-zone.txt"
         Unblock-File $vexe
         Start-Process wscript.exe -ArgumentList "//B //Nologo `"$vbs`""; Start-Sleep 10
         $h = ''; try { $h = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 'http://127.0.0.1:4747/api/v1/health').Content } catch { $h = 'no answer' }
         Log "${label} diag: launcher after Unblock-File: health: $h kanjo processes: $((Get-Process kanjo -ErrorAction SilentlyContinue | Measure-Object).Count)"
+        Get-Process kanjo -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+        Set-Content -Path $vexe -Stream Zone.Identifier -Value (Get-Content -Path "$env:TEMP\kanjo-zone.txt")
     }
 }
 Log "=== start $(Get-Date -Format o) | $([Environment]::OSVersion.VersionString) | PowerShell $($PSVersionTable.PSVersion) | arch $env:PROCESSOR_ARCHITECTURE"
