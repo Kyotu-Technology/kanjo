@@ -29,6 +29,13 @@ impl Env {
         self.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap()
     }
 
+    fn titles(&self, on: bool) {
+        let mut s = kanjo_core::settings::Settings::load(&self.store).unwrap();
+        s.privacy.session_titles = on;
+        s.save(&self.store).unwrap();
+        self.ing.set_store_titles(on);
+    }
+
     fn project_dir(&self) -> PathBuf {
         self.paths.claude_projects().join(PROJECT)
     }
@@ -194,7 +201,7 @@ fn partial_last_line_waits_for_completion() {
 #[test]
 fn session_metadata_before_the_first_request_is_kept() {
     let e = env_with(false);
-    e.ing.set_store_titles(true);
+    e.titles(true);
     let dir = e.paths.claude_projects().join("-work-other");
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("e0.jsonl");
@@ -253,7 +260,7 @@ fn titles_are_stored_only_when_enabled() {
     e.ing.backfill(&|_| {}).unwrap();
     let title = || e.q::<Option<String>>(&format!("SELECT title FROM sessions WHERE id = '{A}'"));
     assert_eq!(title(), None);
-    e.ing.set_store_titles(true);
+    e.titles(true);
     let file = e.project_dir().join(format!("{A}.jsonl"));
     e.append(&file, &format!("{{\"type\":\"ai-title\",\"aiTitle\":\"Invented title\",\"sessionId\":\"{A}\"}}\n"));
     e.ing.scan().unwrap();
@@ -274,7 +281,7 @@ fn turning_titles_on_reads_the_titles_of_transcripts_imported_while_they_were_of
     let titles = || e.q::<i64>("SELECT count(*) FROM sessions WHERE title IS NOT NULL");
     let requests: i64 = e.q("SELECT count(*) FROM requests");
     assert_eq!(titles(), 0);
-    e.ing.set_store_titles(true);
+    e.titles(true);
     let changed = e.ing.refresh_titles().unwrap();
     assert_eq!(changed, vec![A.to_string(), B.to_string()]);
     assert_eq!(e.q::<String>(&format!("SELECT title FROM sessions WHERE id = '{A}'")), "Refactor the invented checkout");
@@ -288,7 +295,7 @@ fn turning_titles_on_reads_the_titles_of_transcripts_imported_while_they_were_of
 #[test]
 fn the_title_rescan_also_runs_once_on_a_database_that_had_titles_on_before() {
     let e = env();
-    e.ing.set_store_titles(true);
+    e.titles(true);
     e.ing.backfill(&|_| {}).unwrap();
     e.store
         .write(|tx| {
@@ -308,7 +315,7 @@ fn the_title_rescan_also_runs_once_on_a_database_that_had_titles_on_before() {
 #[test]
 fn a_title_the_user_chose_wins_over_ai_titles() {
     let e = env();
-    e.ing.set_store_titles(true);
+    e.titles(true);
     e.ing.backfill(&|_| {}).unwrap();
     let file = e.project_dir().join(format!("{A}.jsonl"));
     let title = || e.q::<String>(&format!("SELECT title || '/' || title_user FROM sessions WHERE id = '{A}'"));
@@ -328,7 +335,7 @@ fn a_title_the_user_chose_wins_over_ai_titles() {
 #[test]
 fn a_statusline_session_name_is_the_users_title() {
     let e = env();
-    e.ing.set_store_titles(true);
+    e.titles(true);
     e.ing.backfill(&|_| {}).unwrap();
     let ts = now_ms();
     let status = kanjo_core::statusline::StatuslineRecord {
@@ -416,13 +423,42 @@ fn spool_drain_applies_and_cleans_up() {
 fn spool_titles_when_enabled() {
     let e = env();
     e.ing.backfill(&|_| {}).unwrap();
-    e.ing.set_store_titles(true);
+    e.titles(true);
     let now = now_ms();
     spool::append(&e.paths.spool_dir(), now, &statusline(A, now, "Invented name", now - 5)).unwrap();
     let r = e.ing.drain_spool().unwrap();
     assert_eq!(r.statusline, 1);
     assert_eq!(e.q::<Option<String>>("SELECT session_name FROM session_status"), Some("Invented name".into()));
     assert_eq!(e.q::<Option<String>>(&format!("SELECT title FROM sessions WHERE id = '{A}'")), Some("Invented name".into()));
+}
+
+#[test]
+fn titles_turned_off_by_another_ingestor_are_not_written_again() {
+    let e = env();
+    e.titles(true);
+    e.ing.backfill(&|_| {}).unwrap();
+    let stale = Ingestor::new(e.store.clone(), e.paths.clone()).unwrap();
+    let mut s = kanjo_core::settings::Settings::load(&e.store).unwrap();
+    s.privacy.session_titles = false;
+    s.save(&e.store).unwrap();
+    Ingestor::new(e.store.clone(), e.paths.clone()).unwrap();
+    let stored = || {
+        e.q::<i64>("SELECT (SELECT count(*) FROM sessions WHERE title IS NOT NULL) + (SELECT count(*) FROM session_status WHERE session_name IS NOT NULL)")
+    };
+    assert_eq!(stored(), 0);
+
+    assert!(stale.refresh_titles().unwrap().is_empty());
+    assert_eq!(stored(), 0, "title rescan");
+    assert_eq!(e.q::<i64>("SELECT count(*) FROM settings WHERE key = 'titles:rescanned'"), 0);
+
+    e.append(&e.project_dir().join(format!("{A}.jsonl")), &title_record("ai-title", A, "Invented later"));
+    stale.scan().unwrap();
+    assert_eq!(stored(), 0, "pipeline");
+
+    let now = now_ms();
+    spool::append(&e.paths.spool_dir(), now, &statusline(A, now, "Invented name", now - 5)).unwrap();
+    assert_eq!(stale.drain_spool().unwrap().statusline, 1);
+    assert_eq!(stored(), 0, "spool drain");
 }
 
 #[test]

@@ -122,9 +122,12 @@ fn exec(tx: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<usi
 }
 
 /// Sets a session's title. A title the user chose (`by_user`, from `/rename`) is
-/// not replaced by a generated one. Callers decide whether titles may be stored
-/// at all. Returns whether the stored title changed.
+/// not replaced by a generated one. Nothing is stored while the saved
+/// `privacy.session_titles` is off. Returns whether the stored title changed.
 pub fn set_session_title(tx: &Connection, session_id: &str, title: &str, by_user: bool) -> Result<bool> {
+    if !crate::settings::Settings::load_in(tx)?.privacy.session_titles {
+        return Ok(false);
+    }
     let changed = exec(
         tx,
         "UPDATE sessions SET title = ?2, title_user = ?3

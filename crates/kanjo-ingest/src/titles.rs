@@ -68,7 +68,7 @@ impl Ingestor {
         let found = read_titles(&jobs);
         let changed = self.store.write(|tx| {
             // Read under the write lock: titles turned off meanwhile have been cleared, or are about to be.
-            if !self.titles_on() {
+            if !self.titles_on() || !settings::Settings::load_in(tx)?.privacy.session_titles {
                 return Ok(BTreeSet::new());
             }
             let mut changed = BTreeSet::new();
