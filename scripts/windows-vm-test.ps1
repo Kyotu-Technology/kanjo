@@ -21,12 +21,16 @@ $log = "$share\result.txt"
 function Log($m) { Add-Content -Path $log -Value $m -Encoding UTF8 }
 $policy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $elevated) {
-    Log "first logon script started without elevation; restarting it elevated"
-    try { Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"" -ErrorAction Stop; exit 0 } catch { Log "elevated restart refused: $_; continuing without elevation" }
-}
 $p = Get-ItemProperty $policy -ErrorAction SilentlyContinue
 Log "UAC: EnableLUA=$($p.EnableLUA) ConsentPromptBehaviorAdmin=$($p.ConsentPromptBehaviorAdmin) this script elevated: $elevated"
+if (-not $elevated) {
+    if ($p.ConsentPromptBehaviorAdmin -eq 0) {
+        Log "first logon script started without elevation; restarting it elevated"
+        try { Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"" -ErrorAction Stop; exit 0 } catch { Log "elevated restart refused: $_; continuing without elevation" }
+    } else {
+        Log "first logon script started without elevation and elevation would prompt; continuing without elevation"
+    }
+}
 if ($elevated) {
     Set-ItemProperty $policy -Name ConsentPromptBehaviorAdmin -Value 5 -Type DWord
     Log "UAC: ConsentPromptBehaviorAdmin set back to $((Get-ItemProperty $policy).ConsentPromptBehaviorAdmin) (prompt for consent)"

@@ -149,8 +149,8 @@ docker run -d --name "$name" --device=/dev/kvm --device=/dev/net/tun --cap-add N
 
 waited=0
 while [ ! -f "$work/shared/done.txt" ]; do
-	[ "$waited" -lt 7200 ] || { echo "windows-vm-test: no result after 120 minutes" >&2; exit 1; }
-	[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" = true ] || { echo "windows-vm-test: the virtual machine stopped" >&2; exit 1; }
+	[ "$waited" -lt 7200 ] || { echo "windows-vm-test: no result after 120 minutes" >&2; docker logs --tail 40 "$name" >&2 2>&1; exit 1; }
+	[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" = true ] || { echo "windows-vm-test: the virtual machine stopped" >&2; docker logs --tail 40 "$name" >&2 2>&1; exit 1; }
 	sleep 20
 	waited=$((waited + 20))
 done
