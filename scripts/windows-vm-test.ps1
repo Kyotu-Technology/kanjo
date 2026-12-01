@@ -2,17 +2,60 @@
 # Installs the packaged zip with install.ps1, connects a fixture Claude Code
 # directory with "kanjo up" (logon service, Windows credential store), checks the
 # dashboard, the status line, live file watching and the reports, and uninstalls.
+# UAC is on in the guest: started without elevation the script restarts itself
+# elevated (setup lets that pass without a prompt), then sets the default
+# prompt back. The tests run with that administrator token; only the winget
+# runs started through a scheduled task get a limited token.
 # The zip is the only one in the shared dist folder, whatever its name and
 # layout. When the host shared a winget folder with a local manifest, it then
-# installs Kanjo with winget (non-elevated first, elevated when that is
-# refused), runs "kanjo up" with that copy and records the executable path it
-# wrote into settings.json and the Run key.
+# installs Kanjo with winget (with a limited token first, elevated when that is
+# refused), runs "kanjo up" with that copy, records the executable path it
+# wrote into settings.json, the Run key and the service launcher, and polls the
+# dashboard. With a winget-from folder it installs that older version first,
+# runs "kanjo up" with it, upgrades to the winget folder's version and checks
+# that the recorded paths start the new version, before and after the next logon.
 # Everything is written to result.txt on the shared folder.
 $ErrorActionPreference = 'Continue'
 $share = '\\host.lan\Data'
 for ($i = 0; $i -lt 90 -and -not (Test-Path "$share\install.ps1"); $i++) { Start-Sleep 2 }
 $log = "$share\result.txt"
 function Log($m) { Add-Content -Path $log -Value $m -Encoding UTF8 }
+$policy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$p = Get-ItemProperty $policy -ErrorAction SilentlyContinue
+Log "UAC: EnableLUA=$($p.EnableLUA) ConsentPromptBehaviorAdmin=$($p.ConsentPromptBehaviorAdmin) this script elevated: $elevated"
+if (-not $elevated) {
+    if ($p.ConsentPromptBehaviorAdmin -eq 0) {
+        Log "first logon script started without elevation; restarting it elevated"
+        try { Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"" -ErrorAction Stop; exit 0 } catch { Log "elevated restart refused: $_; continuing without elevation" }
+    } else {
+        Log "first logon script started without elevation and elevation would prompt; continuing without elevation"
+    }
+}
+if ($elevated) {
+    Set-ItemProperty $policy -Name ConsentPromptBehaviorAdmin -Value 5 -Type DWord
+    Log "UAC: ConsentPromptBehaviorAdmin set back to $((Get-ItemProperty $policy).ConsentPromptBehaviorAdmin) (prompt for consent)"
+}
+function Get-VbsExe() {
+    $vbs = "$env:LOCALAPPDATA\Kyotu\kanjo\service\kanjo-service.vbs"
+    if (-not (Test-Path $vbs)) { return '(none)' }
+    $m = [regex]::Match((Get-Content $vbs -Raw), 'shell\.Run """(.+?)"" serve')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return "(no exe found in $vbs)"
+}
+function Wait-Health($label, $exeForStatus) {
+    $data = "$env:APPDATA\Kyotu\kanjo\data"
+    for ($k = 0; $k -le 30; $k++) {
+        $u = 'http://127.0.0.1:4747/'
+        try { $u = (Get-Content "$data\server.json" -Raw -ErrorAction Stop | ConvertFrom-Json).url } catch {}
+        try { $c = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 ($u + 'api/v1/health')).Content; Log "${label}: answered after $k s: $c"; return } catch {}
+        Start-Sleep 1
+    }
+    Log "${label}: no answer within 30 s"
+    Log "service status: $(& $exeForStatus --lang en service status 2>&1 | Out-String)"
+    Log "kanjo processes: $((Get-Process kanjo -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" }) -join '; ')"
+    Log "server.json: $(Get-Content "$data\server.json" -Raw -ErrorAction SilentlyContinue)"
+}
 Log "=== start $(Get-Date -Format o) | $([Environment]::OSVersion.VersionString) | PowerShell $($PSVersionTable.PSVersion) | arch $env:PROCESSOR_ARCHITECTURE"
 $w = "$env:TEMP\kanjo-test"; New-Item -ItemType Directory -Force $w | Out-Null
 Copy-Item "$share\dist\*" $w -Force; Copy-Item "$share\install.ps1" $w -Force
@@ -40,6 +83,7 @@ Start-Sleep 8
 Log "--- settings.json after up"; Log (Get-Content "$claude\settings.json" -Raw)
 Log "backup files: $((Get-ChildItem $claude -Filter 'settings.json.kanjo-backup-*' | Measure-Object).Count)"
 Log "Run key: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Kanjo)"
+Log "service .vbs starts: $(Get-VbsExe)"
 Log "--- service status"; Log (& $exe --lang en service status 2>&1 | Out-String)
 $data = "$env:APPDATA\Kyotu\kanjo\data"
 Log "--- data dir"; Log ((Get-ChildItem $data -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Length)" }) -join '; ')
@@ -80,6 +124,11 @@ if (Test-Path "$share\winget") {
     Log "--- 9 winget"
     $mf = "$w\winget-manifest"; New-Item -ItemType Directory -Force $mf | Out-Null
     Copy-Item "$share\winget\*" $mf -Recurse -Force
+    $mfFrom = $null
+    if (Test-Path "$share\winget-from") {
+        $mfFrom = "$w\winget-manifest-from"; New-Item -ItemType Directory -Force $mfFrom | Out-Null
+        Copy-Item "$share\winget-from\*" $mfFrom -Recurse -Force
+    }
     $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     Log "this script runs elevated: $elevated"
     $wg = $null
@@ -99,7 +148,7 @@ if (Test-Path "$share\winget") {
     } else {
         $runner = "$w\winget-run.ps1"
         Set-Content $runner -Encoding UTF8 -Value @'
-param([string]$Winget, [string]$Manifest, [string]$Out, [switch]$EnableLocalManifests)
+param([string]$Winget, [string]$Manifest, [string]$Out, [string]$Action = 'install', [switch]$EnableLocalManifests)
 $ErrorActionPreference = 'Continue'
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $lines = @("token elevated: $admin")
@@ -107,16 +156,28 @@ if ($EnableLocalManifests) {
     $lines += @(& $Winget settings --enable LocalManifestFiles 2>&1 | ForEach-Object { "$_" })
     $lines += "settings --enable LocalManifestFiles: exit $LASTEXITCODE"
 }
-$lines += @(& $Winget install --manifest $Manifest --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { "$_" })
-Set-Content -Path "$Out.tmp" -Encoding UTF8 -Value ($lines + "exit $LASTEXITCODE")
+if ($Action -eq 'upgrade') {
+    $lines += @(& $Winget upgrade --manifest $Manifest --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { "$_" })
+    $code = $LASTEXITCODE
+    $lines += "upgrade --manifest: exit $code"
+    if ($code -ne 0) {
+        $lines += @(& $Winget install --manifest $Manifest --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+        $lines += "install --manifest over the installed version: exit $code"
+    }
+} else {
+    $lines += @(& $Winget install --manifest $Manifest --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { "$_" })
+    $code = $LASTEXITCODE
+}
+Set-Content -Path "$Out.tmp" -Encoding UTF8 -Value ($lines + "exit $code")
 Move-Item -Force "$Out.tmp" $Out
 '@
         function Read-WingetRun($file, $label) {
-            if (-not (Test-Path $file)) { Log "winget install ${label}: no result within 10 minutes"; return '' }
+            if (-not (Test-Path $file)) { Log "winget ${label}: no result within 10 minutes"; return '' }
             $res = @(Get-Content $file)
-            Log "winget install ${label}: $($res[-1])"; Log (($res | Select-Object -SkipLast 1) -join "`n")
+            Log "winget ${label}: $($res[-1])"; Log (($res | Select-Object -SkipLast 1) -join "`n")
             if ($res[-1] -ne 'exit 0') { return '' }
-            return "$label, $($res[0])"
+            return $res[0]
         }
         function Wait-File($file) { for ($j = 0; $j -lt 600 -and -not (Test-Path $file); $j++) { Start-Sleep 1 } }
         if ($elevated) {
@@ -125,35 +186,58 @@ Move-Item -Force "$Out.tmp" $Out
         } else {
             Log "LocalManifestFiles was not enabled before the non-elevated attempt, because enabling it needs elevation; a failure of that attempt can come from the setting"
         }
-        $limitedOut = "$w\winget-limited.txt"
-        $runArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$runner`" -Winget `"$wg`" -Manifest `"$mf`" -Out `"$limitedOut`""
-        if ($elevated) {
-            $task = 'kanjo-winget-limited'
-            try {
-                $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-                Register-ScheduledTask -TaskName $task -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $runArgs) -Principal $principal -Force | Out-Null
-                Start-ScheduledTask -TaskName $task
-                Wait-File $limitedOut
-            } catch { Log "non-elevated run through a scheduled task with a limited token failed: $_" }
-            Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
-            $how = 'non-elevated (scheduled task with a limited token)'
-        } else {
-            & powershell -NoProfile -ExecutionPolicy Bypass -File $runner -Winget $wg -Manifest $mf -Out $limitedOut
-            $how = 'non-elevated'
-        }
-        $installed = Read-WingetRun $limitedOut $how
-        if (-not $installed) {
-            $elevatedOut = "$w\winget-elevated.txt"
+        $script:attempt = 0
+        function Invoke-Winget($action, $manifestDir) {
+            $script:attempt++
+            $limitedOut = "$w\winget-$($script:attempt)-limited.txt"
+            $runArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$runner`" -Winget `"$wg`" -Manifest `"$manifestDir`" -Out `"$limitedOut`" -Action $action"
             if ($elevated) {
-                & powershell -NoProfile -ExecutionPolicy Bypass -File $runner -Winget $wg -Manifest $mf -Out $elevatedOut
-            } else {
+                $task = 'kanjo-winget-limited'
                 try {
-                    Start-Process powershell -Verb RunAs -ArgumentList ("-NoProfile -ExecutionPolicy Bypass -File `"$runner`" -Winget `"$wg`" -Manifest `"$mf`" -Out `"$elevatedOut`" -EnableLocalManifests") | Out-Null
-                    Wait-File $elevatedOut
-                } catch { Log "elevated start refused: $_" }
+                    $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+                    Register-ScheduledTask -TaskName $task -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $runArgs) -Principal $principal -Force | Out-Null
+                    Start-ScheduledTask -TaskName $task
+                    Wait-File $limitedOut
+                } catch { Log "non-elevated $action through a scheduled task with a limited token failed: $_" }
+                Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+                $how = 'non-elevated (scheduled task with a limited token)'
+            } else {
+                & powershell -NoProfile -ExecutionPolicy Bypass -File $runner -Winget $wg -Manifest $manifestDir -Out $limitedOut -Action $action
+                $how = 'non-elevated'
             }
-            $installed = Read-WingetRun $elevatedOut 'elevated'
+            $token = Read-WingetRun $limitedOut "$action $how"
+            if (-not $token) {
+                $elevatedOut = "$w\winget-$($script:attempt)-elevated.txt"
+                $how = 'elevated'
+                if ($elevated) {
+                    & powershell -NoProfile -ExecutionPolicy Bypass -File $runner -Winget $wg -Manifest $manifestDir -Out $elevatedOut -Action $action
+                } elseif ((Get-ItemProperty $policy -ErrorAction SilentlyContinue).ConsentPromptBehaviorAdmin -ne 0) {
+                    Log "elevated $action skipped: elevation would wait on a consent prompt"
+                } else {
+                    try {
+                        Start-Process powershell -Verb RunAs -ArgumentList ("-NoProfile -ExecutionPolicy Bypass -File `"$runner`" -Winget `"$wg`" -Manifest `"$manifestDir`" -Out `"$elevatedOut`" -Action $action -EnableLocalManifests") | Out-Null
+                        Wait-File $elevatedOut
+                    } catch { Log "elevated start refused: $_" }
+                }
+                $token = Read-WingetRun $elevatedOut "$action $how"
+            }
+            if (-not $token) { return '' }
+            return "$how, $token"
         }
+        function Get-RunKey() {
+            $r = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Kanjo
+            if (-not $r) { return '(none)' }
+            return $r
+        }
+        function Write-Recorded($prefix) {
+            $cmd = ''; try { $cmd = (Get-Content "$claude\settings.json" -Raw | ConvertFrom-Json).statusLine.command } catch { Log "settings.json ERR $_" }
+            if (-not $cmd) { $cmd = '(none)' }
+            Log "$prefix recorded in settings.json: $cmd"
+            Log "$prefix recorded in Run key: $(Get-RunKey)"
+            Log "$prefix recorded in service .vbs: $(Get-VbsExe)"
+            return $cmd
+        }
+        $installed = Invoke-Winget 'install' $(if ($mfFrom) { $mfFrom } else { $mf })
         if (-not $installed) { Log "winget installed: no" } else {
             Log "winget installed: yes ($installed)"
             $env:Path = (([Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')) -split ';' | Where-Object { $_ -and $_ -notlike '*Programs\Kanjo*' }) -join ';'
@@ -168,15 +252,38 @@ Move-Item -Force "$Out.tmp" $Out
                 $stale = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Kanjo
                 if ($stale) { Log "Run key before up with the WinGet copy, removed: $stale"; Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Kanjo -ErrorAction SilentlyContinue }
                 Log "--- kanjo up with the WinGet copy"; Log (& $wexe --lang en up --yes --no-open 2>&1 | Out-String)
-                Start-Sleep 8
-                $settingsAfter = Get-Content "$claude\settings.json" -Raw
-                $cmd = ''; try { $cmd = ($settingsAfter | ConvertFrom-Json).statusLine.command } catch { Log "settings.json ERR $_" }
-                if (-not $cmd) { $cmd = '(none)' }
-                $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Kanjo
-                if (-not $run) { $run = '(none)' }
-                Log "winget recorded in settings.json: $cmd"
-                Log "winget recorded in Run key: $run"
-                Log "--- settings.json after up with the WinGet copy"; Log $settingsAfter
+                Wait-Health 'winget dashboard after up' $wexe
+                Write-Recorded 'winget' | Out-Null
+                Log "--- settings.json after up with the WinGet copy"; Log (Get-Content "$claude\settings.json" -Raw)
+                if ($mfFrom) {
+                    Log "--- 10 winget upgrade"
+                    Log "upgrade winget list before: $(& $wg list --id KyotuTechnology.Kanjo --disable-interactivity 2>&1 | Out-String)"
+                    Log "upgrade kanjo processes before: $((Get-Process kanjo -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" }) -join '; ')"
+                    $upgraded = Invoke-Winget 'upgrade' $mf
+                    if (-not $upgraded) {
+                        Log "upgrade with kanjo running did not succeed; stopping kanjo and trying again"
+                        Get-Process kanjo -ErrorAction SilentlyContinue | Stop-Process -Force
+                        Start-Sleep 2
+                        $upgraded = Invoke-Winget 'upgrade' $mf
+                    }
+                    if ($upgraded) { Log "upgrade result: done ($upgraded)" } else { Log "upgrade result: failed" }
+                    Log "upgrade winget list after: $(& $wg list --id KyotuTechnology.Kanjo --disable-interactivity 2>&1 | Out-String)"
+                    Log "upgrade link $wexe now points to: $((Get-Item $wexe -ErrorAction SilentlyContinue).Target)"
+                    $cmd = Write-Recorded 'upgrade'
+                    $sexe = ($cmd -replace ' statusline$', '').Trim('"')
+                    $vexe = Get-VbsExe
+                    Log "upgrade settings.json path runs: $((& $sexe --version 2>&1 | Out-String).Trim())"
+                    Log "upgrade service .vbs path runs: $((& $vexe --version 2>&1 | Out-String).Trim())"
+                    Log "upgrade kanjo processes after: $((Get-Process kanjo -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" }) -join '; ')"
+                    Wait-Health 'upgrade dashboard before the next logon' $sexe
+                    Get-Process kanjo -ErrorAction SilentlyContinue | Stop-Process -Force
+                    Start-Sleep 2
+                    $run = Get-RunKey
+                    Log "upgrade next logon: stopped kanjo, starting the Run key command: $run"
+                    if ($run -ne '(none)') { Start-Process cmd.exe -ArgumentList "/c $run" -WindowStyle Hidden }
+                    Wait-Health 'upgrade dashboard after the next logon' $sexe
+                    Log "upgrade kanjo processes after the next logon: $((Get-Process kanjo -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" }) -join '; ')"
+                }
                 Log "--- uninstall with the WinGet copy"; Log (& $wexe --lang en uninstall --yes 2>&1 | Out-String)
             }
         }
