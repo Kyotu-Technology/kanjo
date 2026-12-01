@@ -80,7 +80,10 @@ if [ -n "$from" ]; then
 	from=$(cd "$from" && pwd)
 	grep -qs '^PackageIdentifier:' "$from"/*.yaml || { echo "windows-vm-test: $from holds no .yaml manifest with a PackageIdentifier" >&2; exit 1; }
 	from_version=$(sed -n 's/^PackageVersion:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$from"/*.yaml | head -n 1 | tr -d "\"'")
-	[ -n "$from_version" ] && [ "$from_version" != "$version" ] || { echo "windows-vm-test: $from must hold a PackageVersion other than $version" >&2; exit 1; }
+	if [ -z "$from_version" ] || [ "$from_version" = "$version" ]; then
+		echo "windows-vm-test: $from must hold a PackageVersion other than $version" >&2
+		exit 1
+	fi
 fi
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -135,7 +138,10 @@ cp "$repo/scripts/windows-vm-test.ps1" "$work/oem/run-test.ps1"
 printf '@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "C:\\OEM\\run-test.ps1" > "C:\\OEM\\bat.log" 2>&1\r\n' > "$work/oem/install.bat"
 image=dockurr/windows
 docker run --rm --entrypoint cat "$image" /run/assets/win11x64.xml > "$work/bundled.xml"
-[ "$(grep -c '<EnableLUA>false</EnableLUA>' "$work/bundled.xml")" -eq 1 ] && [ "$(grep -c 'Unattend.vbs specialize</Path>' "$work/bundled.xml")" -eq 1 ] || { echo "windows-vm-test: the image's win11x64.xml no longer has the EnableLUA and specialize entries this script changes" >&2; exit 1; }
+if [ "$(grep -c '<EnableLUA>false</EnableLUA>' "$work/bundled.xml")" -ne 1 ] || [ "$(grep -c 'Unattend.vbs specialize</Path>' "$work/bundled.xml")" -ne 1 ]; then
+	echo "windows-vm-test: the image's win11x64.xml no longer has the EnableLUA and specialize entries this script changes" >&2
+	exit 1
+fi
 sed -e 's|<EnableLUA>false</EnableLUA>|<EnableLUA>true</EnableLUA>|' -e '/Unattend\.vbs specialize<\/Path>/,/<\/RunSynchronousCommand>/{
 /<\/RunSynchronousCommand>/a\
         <RunSynchronousCommand wcm:action="add"><Order>2</Order><Path>reg.exe add "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System" /v ConsentPromptBehaviorAdmin /t REG_DWORD /d 0 /f</Path><Description>Elevate without a prompt until the test restores the default</Description></RunSynchronousCommand>
