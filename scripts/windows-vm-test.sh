@@ -71,7 +71,7 @@ if [ -n "$manifest" ]; then
 	[ -d "$manifest" ] || { echo "windows-vm-test: $manifest is not a directory" >&2; exit 1; }
 	manifest=$(cd "$manifest" && pwd)
 	grep -qs '^PackageIdentifier:' "$manifest"/*.yaml || { echo "windows-vm-test: $manifest holds no .yaml manifest with a PackageIdentifier" >&2; exit 1; }
-	version=$(sed -n 's/^PackageVersion:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$manifest"/*.yaml | head -n 1)
+	version=$(sed -n 's/^PackageVersion:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$manifest"/*.yaml | head -n 1 | tr -d "\"'")
 	[ -n "$version" ] || { echo "windows-vm-test: $manifest holds no PackageVersion" >&2; exit 1; }
 fi
 if [ -n "$from" ]; then
@@ -79,6 +79,8 @@ if [ -n "$from" ]; then
 	[ -d "$from" ] || { echo "windows-vm-test: $from is not a directory" >&2; exit 1; }
 	from=$(cd "$from" && pwd)
 	grep -qs '^PackageIdentifier:' "$from"/*.yaml || { echo "windows-vm-test: $from holds no .yaml manifest with a PackageIdentifier" >&2; exit 1; }
+	from_version=$(sed -n 's/^PackageVersion:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$from"/*.yaml | head -n 1 | tr -d "\"'")
+	[ -n "$from_version" ] && [ "$from_version" != "$version" ] || { echo "windows-vm-test: $from must hold a PackageVersion other than $version" >&2; exit 1; }
 fi
 
 repo=$(cd "$(dirname "$0")/.." && pwd)

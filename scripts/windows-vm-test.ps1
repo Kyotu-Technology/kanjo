@@ -4,7 +4,8 @@
 # dashboard, the status line, live file watching and the reports, and uninstalls.
 # UAC is on in the guest: started without elevation the script restarts itself
 # elevated (setup lets that pass without a prompt), then sets the default
-# prompt back, so the limited-token steps below run as they would for a user.
+# prompt back. The tests run with that administrator token; only the winget
+# runs started through a scheduled task get a limited token.
 # The zip is the only one in the shared dist folder, whatever its name and
 # layout. When the host shared a winget folder with a local manifest, it then
 # installs Kanjo with winget (with a limited token first, elevated when that is
@@ -210,6 +211,8 @@ Move-Item -Force "$Out.tmp" $Out
                 $how = 'elevated'
                 if ($elevated) {
                     & powershell -NoProfile -ExecutionPolicy Bypass -File $runner -Winget $wg -Manifest $manifestDir -Out $elevatedOut -Action $action
+                } elseif ((Get-ItemProperty $policy -ErrorAction SilentlyContinue).ConsentPromptBehaviorAdmin -ne 0) {
+                    Log "elevated $action skipped: elevation would wait on a consent prompt"
                 } else {
                     try {
                         Start-Process powershell -Verb RunAs -ArgumentList ("-NoProfile -ExecutionPolicy Bypass -File `"$runner`" -Winget `"$wg`" -Manifest `"$manifestDir`" -Out `"$elevatedOut`" -Action $action -EnableLocalManifests") | Out-Null
