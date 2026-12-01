@@ -41,17 +41,17 @@ pub fn populate_in(store: &Store, ctx: &Ctx, days: u32, seed: u64) -> Result<()>
         crate::retention::purge_tx(tx, &kanjo_core::api::PurgeRequest { everything: true, ..Default::default() })?;
         kanjo_core::store::write::clear_purge_marks(tx)?;
         tx.execute("DELETE FROM budgets", [])?;
+        let mut s = Settings::load_in(tx)?;
+        s.onboarding_done = true;
+        s.plan.kind = PlanKind::Max;
+        s.privacy.session_titles = true;
+        s.save_in(tx)?;
         let mut g = Gen::new(tx, ctx, days, seed)?;
         g.history();
         g.today();
         g.write(tx)?;
         kanjo_core::settings::set(tx, DEMO_MARKER, &seed)
-    })?;
-    let mut s = Settings::load(store)?;
-    s.onboarding_done = true;
-    s.plan.kind = PlanKind::Max;
-    s.privacy.session_titles = true;
-    s.save(store)
+    })
 }
 
 struct Rng(u64);

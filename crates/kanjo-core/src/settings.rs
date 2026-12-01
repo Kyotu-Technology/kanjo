@@ -42,11 +42,19 @@ pub struct Settings {
 
 impl Settings {
     pub fn load(store: &Store) -> Result<Settings> {
-        store.read(|c| Ok(get(c, KEY)?.unwrap_or_default()))
+        store.read(Settings::load_in)
+    }
+
+    pub fn load_in(conn: &Connection) -> Result<Settings> {
+        Ok(get(conn, KEY)?.unwrap_or_default())
     }
 
     pub fn save(&self, store: &Store) -> Result<()> {
-        store.write(|tx| set(tx, KEY, self))
+        store.write(|tx| self.save_in(tx))
+    }
+
+    pub fn save_in(&self, tx: &Connection) -> Result<()> {
+        set(tx, KEY, self)
     }
 }
 
