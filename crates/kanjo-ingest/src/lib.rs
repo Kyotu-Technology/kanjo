@@ -151,7 +151,9 @@ impl Ingestor {
     }
 
     /// Whether session titles (from `ai-title` and `custom-title` records and
-    /// the statusline) are stored. Off by default. Turning them on makes the
+    /// the statusline) are stored. Off by default. A title is stored only while
+    /// the saved `privacy.session_titles` is on as well, so save the settings
+    /// before turning this on. Turning them on makes the
     /// next pass (or [`Ingestor::refresh_titles`]) read the titles of
     /// transcripts imported while they were off. Turning them off also clears
     /// every stored title (`sessions.title`, `session_status.session_name`);
