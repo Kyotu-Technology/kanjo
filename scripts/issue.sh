@@ -121,7 +121,14 @@ wait_checks() {
 		sleep 10
 	done
 	gh pr checks "$1" --watch --interval 20 >/dev/null 2>&1 || true
-	result=$(checks "$1") || exit 1
+	tries=0
+	while :; do
+		result=$(checks "$1") || exit 1
+		printf '%s\n' "$result" | grep -q '^pending ' || break
+		tries=$((tries + 1))
+		[ "$tries" -le 180 ] || die "checks of #$1 still pending after an hour"
+		sleep 20
+	done
 	printf '%s\n' "$result" | grep -q '^total [1-9]' || die "the checks of #$1 cannot be read"
 	failed=$(printf '%s\n' "$result" | sed 1d)
 	[ -z "$failed" ] || {
