@@ -23,8 +23,7 @@ die() {
 
 protected() {
 	case $1 in
-	.github/* | .claude/* | CLAUDE.md | AGENTS.md | deny.toml | install/* | scripts/*) return 0 ;;
-	Cargo.toml | Cargo.lock | crates/*/Cargo.toml | web/package.json | web/package-lock.json) return 0 ;;
+	.github/* | .claude/settings.json | CLAUDE.md | AGENTS.md | deny.toml | install/* | scripts/issue.sh) return 0 ;;
 	esac
 	return 1
 }
