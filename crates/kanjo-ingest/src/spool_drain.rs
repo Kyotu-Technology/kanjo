@@ -141,7 +141,7 @@ impl Ingestor {
                     if stored != expected {
                         return Ok(Some(stored.unwrap_or(0)));
                     }
-                    let titles = self.titles_on();
+                    let titles = self.titles_on() && kanjo_core::settings::Settings::load_in(tx)?.privacy.session_titles;
                     for r in &records {
                         match r {
                             SpoolRecord::Statusline(s) => apply_statusline(tx, s, titles, now, applied)?,

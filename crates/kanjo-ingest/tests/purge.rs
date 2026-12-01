@@ -56,6 +56,13 @@ impl Env {
         self.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap()
     }
 
+    fn titles(&self, on: bool) {
+        let mut s = kanjo_core::settings::Settings::load(&self.store).unwrap();
+        s.privacy.session_titles = on;
+        s.save(&self.store).unwrap();
+        self.ing.set_store_titles(on);
+    }
+
     fn file(&self, session: &str) -> PathBuf {
         self.paths.claude_projects().join(PROJECT).join(format!("{session}.jsonl"))
     }
@@ -143,7 +150,7 @@ fn a_purged_project_stays_purged() {
 #[test]
 fn a_resumed_session_does_not_get_back_the_title_of_the_purged_conversation() {
     let e = env();
-    e.ing.set_store_titles(true);
+    e.titles(true);
     e.ing.rescan_from_scratch().unwrap();
     e.ing.backfill(&|_| {}).unwrap();
     let title = || e.q::<Option<String>>(&format!("SELECT title FROM sessions WHERE id = '{A}'"));
@@ -165,7 +172,7 @@ fn turning_titles_on_does_not_bring_back_the_title_of_a_purged_conversation() {
     retention::purge(&e.store, &PurgeRequest { session: Some(A.into()), ..Default::default() }).unwrap();
     e.append(&e.file(A), &assistant(A, "msg_A_resumed", now_ms() + MINUTE_MS));
     e.ing.scan().unwrap();
-    e.ing.set_store_titles(true);
+    e.titles(true);
     e.ing.refresh_titles().unwrap();
     assert_eq!(e.q::<Option<String>>(&format!("SELECT title FROM sessions WHERE id = '{A}'")), None);
 }
@@ -184,7 +191,7 @@ fn a_title_after_a_purge_is_dated_by_the_record_before_it_whatever_its_type() {
         ),
     );
     e.ing.scan().unwrap();
-    e.ing.set_store_titles(true);
+    e.titles(true);
     e.ing.refresh_titles().unwrap();
     assert_eq!(
         e.q::<Option<String>>(&format!("SELECT title FROM sessions WHERE id = '{A}'")).as_deref(),
@@ -204,7 +211,7 @@ fn a_title_before_any_dated_record_is_dated_by_the_first_response_of_its_file() 
     e.append(&e.file(dropped), &assistant(dropped, "msg_d_2", now_ms() + MINUTE_MS));
     std::fs::write(e.file(kept), format!("{}{}", title(kept), assistant(kept, "msg_k_1", now_ms() + MINUTE_MS))).unwrap();
     e.ing.scan().unwrap();
-    e.ing.set_store_titles(true);
+    e.titles(true);
     e.ing.refresh_titles().unwrap();
     let stored = |s: &str| e.q::<Option<String>>(&format!("SELECT title FROM sessions WHERE id = '{s}'"));
     assert_eq!(stored(kept), Some(format!("Invented title {kept}")), "a session started after purging everything keeps its title");
@@ -268,7 +275,7 @@ fn undrained_spool_lines_of_a_purged_session_are_dropped() {
 #[test]
 fn turning_titles_off_clears_the_stored_ones() {
     let e = env();
-    e.ing.set_store_titles(true);
+    e.titles(true);
     e.append(&e.file(A), &format!("{{\"type\":\"ai-title\",\"aiTitle\":\"Invented title\",\"sessionId\":\"{A}\"}}\n"));
     e.ing.scan().unwrap();
     let ts = now_ms();
@@ -277,7 +284,7 @@ fn turning_titles_off_clears_the_stored_ones() {
     e.ing.drain_spool().unwrap();
     let stored = "SELECT (SELECT count(*) FROM sessions WHERE title IS NOT NULL) + (SELECT count(*) FROM session_status WHERE session_name IS NOT NULL)";
     assert_eq!(e.q::<i64>(stored), 2);
-    e.ing.set_store_titles(false);
+    e.titles(false);
     assert_eq!(e.q::<i64>(stored), 0);
     let status = StatuslineRecord { ts: ts + 1, session_id: A.into(), session_name: Some("Invented name".into()), ..Default::default() };
     spool::append(&e.paths.spool_dir(), ts + 1, &SpoolRecord::Statusline(status)).unwrap();
@@ -287,7 +294,7 @@ fn turning_titles_off_clears_the_stored_ones() {
     assert_eq!(e.q::<i64>(stored), 0, "a spooled name or a re-read ai-title is ignored while titles are off");
     assert_eq!(e.q::<i64>("SELECT count(*) FROM sessions WHERE title_user != 0"), 0);
     assert_eq!(e.q::<i64>("SELECT count(*) FROM settings WHERE key = 'titles:rescanned'"), 0);
-    e.ing.set_store_titles(true);
+    e.titles(true);
     assert!(e.ing.refresh_titles().unwrap().contains(&A.to_string()), "turning titles on again reads them again");
 }
 
