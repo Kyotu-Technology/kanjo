@@ -82,12 +82,19 @@ stop_browsers() {
 	pkill -f '/snap/firefox/' 2>/dev/null
 	flatpak kill org.mozilla.firefox 2>/dev/null
 	pkill -x firefox 2>/dev/null
-	sleep 3
+	i=0
+	while pgrep -f firefox > /dev/null && [ "$i" -lt 10 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	pkill -9 -f firefox 2>/dev/null
+	sleep 1
 }
 # signin LABEL: runs kanjo open and records what it printed, how long it took,
 # whether the login code was redeemed and what the screen showed meanwhile.
 signin() {
 	codes "$1 before:"
+	say "$1 firefox processes before: $(pgrep -c -f firefox)"
 	t=$(date +%s)
 	timed open "$kanjo" --lang en open
 	sleep 8
