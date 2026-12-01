@@ -109,7 +109,7 @@ Details are in [docs/privacy.md](docs/privacy.md), the [threat model](docs/secur
 
 ## Status
 
-Kanjo works for one person on one machine. CI tests it on Ubuntu 24.04, macOS 15 and Windows Server 2025, the Linux one-line install has been run against the published release, and the whole path from install to uninstall has been run on Windows 11 in a virtual machine, with the installer as it was before its rework for piped use. The published release has not been installed by hand on macOS or Windows, and `kanjo up` and the background service have not been run on a Mac by hand. History reaches only as far back as the transcripts still on disk, so install Kanjo early. Platforms checked and known limitations are in [docs/status.md](docs/status.md).
+Kanjo works for one person on one machine. CI tests it on Ubuntu 24.04, macOS 15 and Windows Server 2025, the Linux one-line install has been run against the published release, and the whole path from install to uninstall has been run with the published release on Windows 11 in a virtual machine. The published release has not been installed by hand on macOS, and `kanjo up` and the background service have not been run on a Mac by hand. History reaches only as far back as the transcripts still on disk, so install Kanjo early. Platforms checked and known limitations are in [docs/status.md](docs/status.md).
 
 ## Built by Kyotu Technology
 
