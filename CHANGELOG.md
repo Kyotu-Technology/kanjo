@@ -13,7 +13,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Fixed
 
 - Turning session titles on now fills the titles of sessions imported while they were off, instead of only those of sessions active afterwards. The first start after upgrading reads them once if titles are already on. The database schema moves to version 2, so a backup made by this version cannot be restored by 0.2.0.
-- Session titles turned off by `kanjo import` or from the server are no longer written again by another running Kanjo process that still had them on.
+- Session titles turned off are no longer written again by another Kanjo process, such as a running server or `kanjo import`, that started while they were on.
 
 ## [0.2.0] - 2026-11-26
 
