@@ -12,6 +12,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- On Windows the background service starts when Kanjo was installed with WinGet. WinGet marks the executable as downloaded from the internet, and the launcher then waited on a security warning that was never shown, so the dashboard did not start after `kanjo up` or at logon. Run `kanjo up` or `kanjo service install` once after upgrading to rewrite the launcher.
 - Turning session titles on now fills the titles of sessions imported while they were off, instead of only those of sessions active afterwards. The first start after upgrading reads them once if titles are already on. The database schema moves to version 2, so a backup made by this version cannot be restored by 0.2.0.
 - Session titles turned off are no longer written again by another Kanjo process, such as a running server or `kanjo import`, that started while they were on.
 

@@ -121,6 +121,7 @@ fn windows_launcher_snapshot() {
          Set env = shell.Environment(\"Process\")\r\n\
          env(\"KANJO_HOME\") = \"C:\\Users\\dev\\AppData\\Roaming\\Kyotu\\kanjo\\data\"\r\n\
          env(\"KANJO_CLAUDE_DIR\") = \"C:\\Users\\dev\\.claude\"\r\n\
+         env(\"SEE_MASK_NOZONECHECKS\") = \"1\"\r\n\
          shell.Run \"\"\"C:\\Program Files\\Kanjo\\kanjo.exe\"\" serve\", 0, False\r\n"
     );
     assert_eq!(

@@ -79,18 +79,6 @@ function Serve-Diag($label) {
     Log "${label} diag: launcher without //B: wscript exited=$($w1.HasExited) code=$($w1.ExitCode) windows: $((Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }) -join '; ') kanjo processes: $((Get-Process kanjo -ErrorAction SilentlyContinue | Measure-Object).Count)"
     if (-not $w1.HasExited) { Stop-Process -Id $w1.Id -Force }
     Get-Process kanjo -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
-    $orig = Get-Content $vbs -Raw
-    $alts = [ordered]@{
-        'SEE_MASK_NOZONECHECKS' = ($orig -replace '(?m)^shell\.Run', "env(`"SEE_MASK_NOZONECHECKS`") = `"1`"`r`nshell.Run")
-        'cmd /c' = ($orig -replace '(?m)^shell\.Run .*$', ('shell.Run "cmd.exe /c """"' + $vexe + '"" serve""", 0, False'))
-    }
-    foreach ($name in $alts.Keys) {
-        $alt = "$env:TEMP\kanjo-alt.vbs"; Set-Content $alt $alts[$name] -Encoding ASCII
-        Start-Process wscript.exe -ArgumentList "//B //Nologo `"$alt`""; Start-Sleep 10
-        $h = ''; try { $h = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 'http://127.0.0.1:4747/api/v1/health').Content } catch { $h = 'no answer' }
-        Log "${label} diag: launcher variant ${name}: health: $h processes: $((Get-Process kanjo, cmd, wscript, conhost -ErrorAction SilentlyContinue | Group-Object ProcessName | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ' ')"
-        Get-Process kanjo, wscript -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
-    }
     if ($zone) {
         Unblock-File $vexe
         Start-Process wscript.exe -ArgumentList "//B //Nologo `"$vbs`""; Start-Sleep 10
