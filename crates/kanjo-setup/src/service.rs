@@ -249,6 +249,10 @@ pub fn windows_launcher(exe: &Path, paths: &Paths) -> String {
     for (k, v) in env_pairs(paths) {
         out.push_str(&format!("env(\"{k}\") = {}\r\n", vbs_string(&v)));
     }
+    // WinGet leaves the mark of the web on the executable, and shell.Run then waits on a security
+    // warning that wscript //B never shows; this variable makes ShellExecute skip that check.
+    // kanjo serve inherits it, so the server must not start a program through the shell.
+    out.push_str("env(\"SEE_MASK_NOZONECHECKS\") = \"1\"\r\n");
     let cmdline = format!("\"{}\" serve", exe.to_string_lossy());
     out.push_str(&format!("shell.Run {}, 0, False\r\n", vbs_string(&cmdline)));
     out

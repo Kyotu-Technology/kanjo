@@ -166,8 +166,11 @@ done
 result="$work/shared/result.txt"
 tr -d '\r' < "$result"
 fail=0
-for expect in "UAC: EnableLUA=1" "SHA-256 checksum: verified" "exe exists: True" "health: {\"status\":\"ok\"" "ui: 200" "encrypted=True" "watcher=True" "service=True" "confidence=official" "kanjo processes after uninstall: 0"; do
+for expect in "UAC: EnableLUA=1" "SHA-256 checksum: verified" "exe exists: True" "ui: 200" "encrypted=True" "watcher=True" "service=True" "confidence=official" "kanjo processes after uninstall: 0"; do
 	grep -qF "$expect" "$result" || { echo "windows-vm-test: MISSING: $expect" >&2; fail=1; }
+done
+for expect in 'health: {"status":"ok"' 'second up dashboard: answered'; do
+	tr -d '\r' < "$result" | grep -q "^$expect" || { echo "windows-vm-test: MISSING: $expect" >&2; fail=1; }
 done
 if ! grep -qE "watcher: requests before=([0-9]+) after=" "$result" || grep -qE "watcher: requests before=([0-9]+) after=\1 " "$result"; then
 	echo "windows-vm-test: the watcher did not pick up the appended request" >&2
