@@ -4,10 +4,11 @@ name: Weekly release
 # release, as the next patch version. scripts/weekly-release.sh decides and
 # does nothing when anything else was merged, or nothing that reaches the
 # binary: a release with a change a person wrote is cut by the maintainer
-# (docs/release.md). The job uses no secret and no action. Its token opens the
-# release pull request, starts CI on it, merges it when green, creates the tag
-# and starts the Release workflow on that tag. Started by hand with trial, it
-# runs the pull request and CI steps on a branch it closes unmerged.
+# (docs/release.md). The job runs no action. Its token opens the release pull
+# request, starts CI on it and merges it when green. The tag is pushed with a
+# deploy key, the one secret, which the weekly-release environment gives only
+# to runs on main; that push starts the Release workflow. Started by hand with
+# trial, it runs the pull request and CI steps on a branch it closes unmerged.
 on:
   schedule:
     - cron: "23 5 * * 3"
@@ -30,6 +31,7 @@ jobs:
     if: github.repository == 'Kyotu-Technology/kanjo' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    environment: weekly-release
     permissions:
       contents: write
       pull-requests: write
@@ -37,10 +39,19 @@ jobs:
     steps:
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Deploy key for the tag
+        env:
+          RELEASE_TAG_KEY: ${{ secrets.RELEASE_TAG_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$RELEASE_TAG_KEY" > "$RUNNER_TEMP/tag-key"
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/known-hosts"
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           STEP: ${{ inputs.trial && 'trial' || 'run' }}
+          TAG_REMOTE: git@github.com:${{ github.repository }}.git
+          GIT_SSH_COMMAND: ssh -i ${{ runner.temp }}/tag-key -o IdentitiesOnly=yes -o UserKnownHostsFile=${{ runner.temp }}/known-hosts -o StrictHostKeyChecking=yes
         run: |
           gh auth setup-git
           git clone --quiet "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .

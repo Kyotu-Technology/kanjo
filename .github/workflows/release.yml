@@ -1,15 +1,12 @@
 name: Release
 
-# Builds, packages, signs and publishes a release when a version tag is pushed,
-# or when the Weekly release workflow starts it on the tag it created (a tag
-# created with a workflow token starts no run by itself).
+# Builds, packages, signs and publishes a release when a version tag is pushed.
 # See docs/release.md for the toolchain choices, verification commands and what
 # is and is not reproducible. No caches are used here, so a poisoned cache from
 # another workflow cannot reach a release artifact.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
-  workflow_dispatch:
 
 permissions: {}
 
@@ -42,10 +39,6 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          if [ "$GITHUB_REF_TYPE" != tag ]; then
-            echo "::error::a release is built from a version tag, not from $GITHUB_REF"
-            exit 1
-          fi
           version="${TAG#v}"
           crate=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
           if [ "$version" != "$crate" ]; then
@@ -146,7 +139,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: scripts/ci-windows-perl.ps1
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with:
           tool: cargo-auditable@0.7.8,cargo-audit@0.23.0
       - name: Build
@@ -186,7 +179,7 @@ jobs:
           path: bins
       - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal && rustup default "$RUST_TOOLCHAIN"
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with:
           tool: cargo-cyclonedx@0.5.10
       - name: Archives

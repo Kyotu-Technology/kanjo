@@ -12,7 +12,8 @@
 # the commits change nothing but dependency manifests, lockfiles and workflow
 # files, and at least one lockfile changed. Anything else is left to the
 # maintainer. run and trial need gh with a token that may write contents, pull
-# requests and actions, and git set up to push.
+# requests and actions, and git set up to push; run also needs TAG_REMOTE, a
+# remote that may create release tags.
 set -euf
 
 API='repos/{owner}/{repo}'
@@ -154,8 +155,10 @@ run() {
 	# Then the tagged tree is the tested one plus updates that passed CI alone.
 	git fetch --quiet origin main
 	(only_updates "$last" "$parent") || die "main took something else during the release; $oid is not tagged, and tagging it is the maintainer's"
-	gh api "$API/git/refs" -f ref="refs/tags/v$version" -f sha="$oid" >/dev/null
-	gh workflow run release.yml --ref "v$version"
+	# Pushed with the deploy key in TAG_REMOTE: the tag ruleset lets only
+	# administrators and deploy keys create it, and a tag pushed with the
+	# workflow token would not start the Release workflow.
+	git push --quiet "${TAG_REMOTE:?}" "$oid:refs/tags/v$version"
 	echo "v$version tagged at $oid; the Release workflow publishes it"
 }
 
