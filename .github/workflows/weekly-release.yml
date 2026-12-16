@@ -1,0 +1,43 @@
+name: Weekly release
+
+# Once a week, releases the dependency updates Dependabot merged since the last
+# release, as the next patch version. scripts/weekly-release.sh decides and
+# does nothing when anything else was merged, or nothing that reaches the
+# binary: a release with a change a person wrote is cut by the maintainer
+# (docs/release.md). The job uses no secret. Its token opens the release pull
+# request, starts CI on it, merges it when green, creates the tag and starts
+# the Release workflow on that tag.
+on:
+  schedule:
+    - cron: "23 5 * * 3"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: weekly-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release the week's dependency updates
+    if: github.repository == 'Kyotu-Technology/kanjo' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          scripts/weekly-release.sh run

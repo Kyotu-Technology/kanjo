@@ -1,3 +1,6 @@
+# Minor and patch updates merge themselves once CI is green
+# (.github/workflows/dependabot-automerge.yml), so a version must be a week old
+# before it is proposed. Security updates are not delayed.
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -5,6 +8,8 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       cargo-minor:
         update-types: [minor, patch]
@@ -13,6 +18,8 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       npm-minor:
         update-types: [minor, patch]
@@ -27,6 +34,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]

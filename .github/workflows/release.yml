@@ -1,12 +1,15 @@
 name: Release
 
-# Builds, packages, signs and publishes a release when a version tag is pushed.
+# Builds, packages, signs and publishes a release when a version tag is pushed,
+# or when the Weekly release workflow starts it on the tag it created (a tag
+# created with a workflow token starts no run).
 # See docs/release.md for the toolchain choices, verification commands and what
 # is and is not reproducible. No caches are used here, so a poisoned cache from
 # another workflow cannot reach a release artifact.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -39,6 +42,10 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::a release is built from a version tag, not from $GITHUB_REF"
+            exit 1
+          fi
           version="${TAG#v}"
           crate=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
           if [ "$version" != "$crate" ]; then
