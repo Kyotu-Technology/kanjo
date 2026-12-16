@@ -38,7 +38,8 @@ only_updates() {
 		prs=$(gh api "$API/commits/$c/pulls" --jq '[.[] | select(.merged_at != null) | "\(.number) \(.user.login)"] | join(",")') || die "cannot read the pull request of $c"
 		case $prs in *,* | "") skip "$c is not one merged pull request" ;; esac
 		[ "${prs#* }" = "dependabot[bot]" ] || skip "$c is not a merged Dependabot pull request"
-		authors=$(gh api "$API/pulls/${prs%% *}/commits" --paginate --jq '.[] | .author.login // "unknown"' | sort -u | tr '\n' ' ') || die "cannot read the commits of #${prs%% *}"
+		authors=$(gh api "$API/pulls/${prs%% *}/commits" --paginate --jq '.[] | .author.login // "unknown"') || die "cannot read the commits of #${prs%% *}"
+		authors=$(printf '%s\n' "$authors" | sort -u | tr '\n' ' ')
 		[ "$authors" = "dependabot[bot] " ] || skip "#${prs%% *} has commits by $authors"
 	done
 	files=$(git diff --name-only "$1" "$2")
@@ -107,13 +108,25 @@ prepare() {
 
 # Commits the tree to $1, opens the pull request titled $2 and starts CI on the
 # branch: the CI run of a pull request opened with a workflow token waits for a
-# person's approval. Sets pr.
+# person's approval. Sets pr. From the push on, an exit closes the pull request
+# and deletes the branch, until the caller clears the trap.
+withdraw() {
+	if [ -n "$pr" ]; then
+		gh pr close "$pr" --delete-branch
+	else
+		git push --quiet origin --delete "$branch"
+	fi
+}
+
 propose() {
-	[ -z "$(git ls-remote --heads origin "$1")" ] || die "$1 exists on origin; an earlier run stopped half way"
-	git checkout --quiet -b "$1"
+	branch=$1
+	pr=
+	[ -z "$(git ls-remote --heads origin "$branch")" ] || die "$branch exists on origin; an earlier run stopped half way"
+	git checkout --quiet -b "$branch"
 	git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
 		commit --quiet --all --message "$2"
-	git push --quiet origin "$1"
+	git push --quiet origin "$branch"
+	trap withdraw EXIT
 	url=$(gh pr create --base main --head "$1" --title "$2" --body "$3")
 	pr=${url##*/}
 	gh workflow run ci.yml --ref "$1"
@@ -132,13 +145,12 @@ run() {
 	prepare "$version"
 	propose "release/v$version" "Release $version: dependency updates" \
 		"Opened by the Weekly release workflow: every commit since the last release is a Dependabot update. It sets the version and the changelog section; the tag and the release follow the merge."
-	scripts/issue.sh land "$pr" || {
-		gh pr close "$pr" --delete-branch --comment "The weekly release stopped before the merge; see the run of the Weekly release workflow."
-		die "#$pr did not land"
-	}
+	scripts/issue.sh land "$pr"
+	trap - EXIT
 	oid=$(gh pr view "$pr" --json mergeCommit --jq .mergeCommit.oid)
 	parent=$(gh api "$API/commits/$oid" --jq '.parents[0].sha')
 	# main may have moved while CI ran; whatever landed must pass the same test.
+	# Then the tagged tree is the tested one plus updates that passed CI alone.
 	git fetch --quiet origin main
 	(only_updates "$last" "$parent") || die "main took something else during the release; $oid is not tagged, and tagging it is the maintainer's"
 	gh api "$API/git/refs" -f ref="refs/tags/v$version" -f sha="$oid" >/dev/null
@@ -152,7 +164,6 @@ trial() {
 	git fetch --quiet --tags origin main
 	set_version "$(next_patch "$(workspace_version)")"
 	propose release/trial "Trial of the weekly release; closed unmerged" "Opened by scripts/weekly-release.sh trial. It is closed without a merge."
-	trap 'gh pr close "$pr" --delete-branch' EXIT
 	tries=0
 	until state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus) && [ "$state" = CLEAN ]; do
 		tries=$((tries + 1))
