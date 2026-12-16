@@ -26,7 +26,7 @@
 
 | ~18 MB | 0 | 479 | 14 | 5 | 24 |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| one binary: collector, API and dashboard | outbound connections, checked by a zero-egress test in CI | Rust and web UI tests on every pull request and push to main | CI jobs on Ubuntu, macOS and Windows | release targets, each signed and shipped with SBOM and provenance | priced models; an unknown one is never guessed |
+| one binary: collector, API and dashboard | outbound connections, checked by a zero-egress test in CI | Rust and web UI tests on every pull request and weekly on main | CI jobs on Ubuntu, macOS and Windows | release targets, each signed and shipped with SBOM and provenance | priced models; an unknown one is never guessed |
 
 ## Install
 

@@ -81,7 +81,7 @@ Write plainly and briefly. Comments, commit messages, issues, issue comments and
 - Changes a user would notice: entry under Unreleased in `CHANGELOG.md`
 - Web UI design system: `web/README.md`
 
-`spec.md`, when present in local clone, is private working document: may be read, never quoted, copied or committed. Maintainer creates release tags and pushes them; agents prepare release with `release-prep`.
+`spec.md`, when present in local clone, is private working document: may be read, never quoted, copied or committed. Maintainer creates release tags and pushes them, except the weekly release of dependency updates (D-008); agents prepare release with `release-prep`.
 
 ## Agent configuration
 

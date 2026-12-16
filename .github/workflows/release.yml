@@ -2,7 +2,7 @@ name: Release
 
 # Builds, packages, signs and publishes a release when a version tag is pushed,
 # or when the Weekly release workflow starts it on the tag it created (a tag
-# created with a workflow token starts no run).
+# created with a workflow token starts no run by itself).
 # See docs/release.md for the toolchain choices, verification commands and what
 # is and is not reproducible. No caches are used here, so a poisoned cache from
 # another workflow cannot reach a release artifact.
