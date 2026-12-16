@@ -7,7 +7,8 @@
 #   scripts/weekly-release.sh trial             the pull request and CI steps on a branch that is never merged
 #
 # plan names a version only when every commit on main since the last release
-# tag is a merged pull request that Dependabot opened and alone committed to,
+# tag is a merged pull request that Dependabot opened and alone committed to
+# (a merge of main into its branch aside),
 # the commits change nothing but dependency manifests, lockfiles and workflow
 # files, and at least one lockfile changed. Anything else is left to the
 # maintainer. run and trial need gh with a token that may write contents, pull
@@ -32,17 +33,17 @@ workspace_version() {
 
 # Exits 3 with the reason unless $1..$2 holds only Dependabot's updates.
 only_updates() {
-	commits=$(git rev-list "$1..$2")
+	commits=$(git rev-list "$1..$2") || die "cannot list $1..$2"
 	[ -n "$commits" ] || skip "nothing merged since $1"
 	for c in $commits; do
 		prs=$(gh api "$API/commits/$c/pulls" --jq '[.[] | select(.merged_at != null) | "\(.number) \(.user.login)"] | join(",")') || die "cannot read the pull request of $c"
 		case $prs in *,* | "") skip "$c is not one merged pull request" ;; esac
 		[ "${prs#* }" = "dependabot[bot]" ] || skip "$c is not a merged Dependabot pull request"
-		authors=$(gh api "$API/pulls/${prs%% *}/commits" --paginate --jq '.[] | .author.login // "unknown"') || die "cannot read the commits of #${prs%% *}"
+		authors=$(gh api "$API/pulls/${prs%% *}/commits" --paginate --jq '.[] | select(.parents | length < 2) | .author.login // "unknown"') || die "cannot read the commits of #${prs%% *}"
 		authors=$(printf '%s\n' "$authors" | sort -u | tr '\n' ' ')
 		[ "$authors" = "dependabot[bot] " ] || skip "#${prs%% *} has commits by $authors"
 	done
-	files=$(git diff --name-only "$1" "$2")
+	files=$(git diff --name-only "$1" "$2") || die "cannot compare $1 and $2"
 	other=$(printf '%s\n' "$files" | grep -Ev '^(Cargo\.lock|Cargo\.toml|crates/[^/]+/Cargo\.toml|web/package\.json|web/package-lock\.json|\.github/workflows/[^/]+\.yml)$' || true)
 	[ -z "$other" ] || skip "changes outside manifests, lockfiles and workflows: $(printf '%s' "$other" | tr '\n' ' ')"
 	printf '%s\n' "$files" | grep -Eq '^(Cargo\.lock|web/package-lock\.json)$' || skip "no lockfile changed, so the binary is the same"
