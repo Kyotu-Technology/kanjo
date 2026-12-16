@@ -91,6 +91,9 @@ fn tls_acceptor(cert: &str, key: &str) -> Result<TlsAcceptor> {
     }
     warn_if_readable_by_others(key);
     let key_der = PrivateKeyDer::from_pem_file(key).map_err(|e| bad(&format!("cannot read the TLS key {key}"), &e))?;
+    // rustls 0.23.48 deprecates the ring provider for lacking post-quantum key exchange. The
+    // replacement is aws-lc-rs, a new C dependency for every release target; nobody decided that.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut cfg = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
