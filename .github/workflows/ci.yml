@@ -2,11 +2,17 @@ name: CI
 
 # Runs on pull requests (including forks) and on main. The workflow references no
 # secrets, and pull_request (never pull_request_target) gives fork PRs a
-# read-only token, so untrusted code never sees credentials.
+# read-only token, so untrusted code never sees credentials. The Weekly release
+# workflow starts it on its release branch, because the run of a pull request
+# opened with a workflow token waits for a person's approval. The weekly run
+# checks main itself: a merge GitHub makes for Dependabot starts no push run.
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 4 * * 2"
+  workflow_dispatch:
 
 permissions:
   contents: read

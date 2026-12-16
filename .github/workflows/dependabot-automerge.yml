@@ -1,0 +1,41 @@
+name: Dependabot auto-merge
+
+# Arms auto-merge on Dependabot's minor and patch pull requests. GitHub then
+# merges them once the required checks of main have passed, so a red update
+# stays open. A major update waits for a person. Neither job checks out or runs
+# code of the pull request, and the job that holds the write token runs no
+# action at all.
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  metadata:
+    name: Read the update
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      update-type: ${{ steps.meta.outputs.update-type }}
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+  automerge:
+    name: Arm auto-merge
+    needs: metadata
+    if: needs.metadata.outputs.update-type == 'version-update:semver-minor' || needs.metadata.outputs.update-type == 'version-update:semver-patch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge when the checks are green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"

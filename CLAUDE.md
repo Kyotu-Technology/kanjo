@@ -51,7 +51,7 @@ Write plainly and briefly. Comments, commit messages, issues, issue comments and
 3. **Scale.** Size S: build inline. Larger, or no size: main session plans and orchestrates, separate agents build; independent parts in parallel, each in own worktree, shared context in one brief file.
 4. **Review floor**, may be raised, never lowered: every code change gets `preflight` and `/code-review`; parser, store, server, installers, workflows, dependencies also get `invariant-reviewer` and `/security-review`. Reviewer did not write the diff, so reviews run as separate agents; review again after fixes. No person approves a pull request, so this review is the only one.
 5. **Branch** from current `origin/main` in the current tree; separate worktree only when something else writes to the same tree. Uncommitted changes not yours: leave untouched, report.
-6. **Land.** One pull request per issue or topic, opened early: CI is the only place the change runs on macOS and Windows. Land with `scripts/issue.sh land <pr>`; fix what CI finds, three attempts at most. Never `gh pr merge --admin`, never push to `main`. Pull request the script leaves open (`.github/**`, installers, `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, `deny.toml`, `scripts/issue.sh`) is merged by maintainer; other agent configuration, scripts and dependency manifests land like any change once every check is green. Tags, releases, rewriting published history, publishing: maintainer; hand over exact command.
+6. **Land.** One pull request per issue or topic, opened early: CI is the only place the change runs on macOS and Windows. Land with `scripts/issue.sh land <pr>`; fix what CI finds, three attempts at most. Never `gh pr merge --admin`, never push to `main`. Pull request the script leaves open (`.github/**`, installers, `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, `deny.toml`, `scripts/issue.sh`) is merged by maintainer; other agent configuration, scripts and dependency manifests land like any change once every check is green. Tags, releases, rewriting published history, publishing: maintainer; hand over exact command. Two things land without anyone (D-008): Dependabot's minor and patch updates once CI is green, and the weekly patch release of a week that holds nothing else.
 7. **Clean up** what the task created: worktrees, branches of merged pull requests, `in-progress` labels, background processes, temporary files, stashes, notes made stale. What you did not create: name it, leave it.
 8. **Report** short, in maintainer's language: what changed, what verified with what result, what not verified and why, what done without being asked, open decisions. Figures measured. A single agent's finding is unverified until checked. A step you can and may do is done, not handed back.
 
@@ -81,7 +81,7 @@ Write plainly and briefly. Comments, commit messages, issues, issue comments and
 - Changes a user would notice: entry under Unreleased in `CHANGELOG.md`
 - Web UI design system: `web/README.md`
 
-`spec.md`, when present in local clone, is private working document: may be read, never quoted, copied or committed. Maintainer creates release tags and pushes them; agents prepare release with `release-prep`.
+`spec.md`, when present in local clone, is private working document: may be read, never quoted, copied or committed. Maintainer creates release tags and pushes them, except the weekly release of dependency updates (D-008); agents prepare release with `release-prep`.
 
 ## Agent configuration
 
