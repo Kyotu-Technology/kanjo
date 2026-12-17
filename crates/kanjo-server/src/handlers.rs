@@ -54,6 +54,7 @@ pub fn router(state: AppState) -> Router {
         .route("/settings", get(settings).put(put_settings))
         .route("/system", get(system))
         .route("/system/hooks", post(install_hooks).delete(remove_hooks))
+        .route("/system/keepalive", put(set_keepalive))
         .route("/system/backups", get(backups))
         .route("/system/backup", post(backup))
         .route("/system/purge", post(purge))
@@ -327,6 +328,8 @@ fn hook_status(i: &Inner, ctx: &kanjo_core::Ctx) -> Result<HookStatus, ApiErr> {
             session_hooks_installed: false,
             last_statusline_at: None,
             service_installed: false,
+            keepalive_installed: false,
+            keepalive_agents_installed: false,
         }
     } else {
         kanjo_setup::hook_status(&i.paths, &i.config())
@@ -437,6 +440,27 @@ async fn remove_hooks(State(s): State<AppState>, caller: Caller) -> ApiResult<Ho
         let report = with_disk_config(i, |config| kanjo_setup::claude::uninstall(&i.paths, config, &exe))?;
         let detail = json!({ "changed": report.changed });
         audit(i, &caller, "hooks.uninstall", &report.settings_path.display().to_string(), detail)?;
+        hook_status(i, &ctx)
+    })
+    .await
+    .map(Json)
+}
+
+async fn set_keepalive(State(s): State<AppState>, caller: Caller, ApiJson(req): ApiJson<KeepaliveRequest>) -> ApiResult<HookStatus> {
+    if s.is_demo() {
+        return Err(ApiErr::disabled("the hook installer is disabled in demo mode"));
+    }
+    s.db(move |i, ctx| {
+        let exe = kanjo_setup::current_exe().map_err(kanjo_core::Error::from)?;
+        let version = i.store.read(claude_code_version)?;
+        let report = kanjo_setup::claude::set_keepalive(&i.paths, &req, &exe, version.as_deref())?;
+        let detail = json!({
+            "session": req.session,
+            "agents": req.agents,
+            "changed": report.changed,
+            "settings_backup": report.backup.as_ref().and_then(|b| b.file_name()).map(|n| n.to_string_lossy().into_owned()),
+        });
+        audit(i, &caller, "keepalive.set", &report.settings_path.display().to_string(), detail)?;
         hook_status(i, &ctx)
     })
     .await

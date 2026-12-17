@@ -11,6 +11,7 @@
   import './settings/form.css';
   import LookSection from './settings/LookSection.svelte';
   import PlanSection from './settings/PlanSection.svelte';
+  import KeepaliveSection from './settings/KeepaliveSection.svelte';
   import PrivacySection from './settings/PrivacySection.svelte';
   import RetentionSection from './settings/RetentionSection.svelte';
   import SectionNav from './settings/SectionNav.svelte';
@@ -25,6 +26,7 @@
     { id: 'alerts', label: t('settings.alerts.title') },
     { id: 'privacy', label: t('settings.privacy.title') },
     { id: 'retention', label: t('settings.retention.title') },
+    { id: 'keepalive', label: t('settings.keepalive.title') },
   ]);
 
   let jumped: Route | null = null;
@@ -50,6 +52,7 @@
       <AlertsSection {s} />
       <PrivacySection {s} />
       <RetentionSection {s} />
+      <KeepaliveSection />
     </div>
   </div>
 {:else}

@@ -252,6 +252,16 @@ async fn requests_without_valid_credentials_or_from_elsewhere_are_refused() {
         )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "the CSRF header must be 1");
+    let r = fx
+        .send(
+            plain("PUT", "/api/v1/system/keepalive")
+                .header("x-kanjo-csrf", "1")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!((r.status, r.error_code().as_str()), (StatusCode::UNAUTHORIZED, "unauthorized"));
 
     for host in ["evil.example:4747", "evil.example", "127.0.0.1:4748", "127.0.0.1", "localhost.evil.example:4747"] {
         let req = Request::builder().uri("/api/v1/health").header(header::HOST, host).body(Body::empty()).unwrap();
@@ -608,6 +618,8 @@ async fn demo_mode_refuses_the_hook_installer() {
     let r = fx.call("POST", "/api/v1/system/hooks", Some(json!({ "statusline": true, "session_hooks": true, "service": false }))).await;
     assert_eq!((r.status, r.error_code().as_str()), (StatusCode::FORBIDDEN, "disabled"));
     let r = fx.call("DELETE", "/api/v1/system/hooks", None).await;
+    assert_eq!((r.status, r.error_code().as_str()), (StatusCode::FORBIDDEN, "disabled"));
+    let r = fx.call("PUT", "/api/v1/system/keepalive", Some(json!({ "session": true, "agents": true }))).await;
     assert_eq!((r.status, r.error_code().as_str()), (StatusCode::FORBIDDEN, "disabled"));
     let r = fx.call("POST", "/api/v1/system/rescan", None).await;
     assert_eq!(r.status, StatusCode::OK);
@@ -979,12 +991,22 @@ async fn a_real_installation_imports_installs_hooks_and_shuts_down() {
     assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
     let hooks: HookStatus = r.json();
     assert!(hooks.statusline_installed && hooks.session_hooks_installed);
+    assert!(!hooks.keepalive_installed && !hooks.keepalive_agents_installed, "installing the hooks does not turn keepalive on");
     assert!(paths.claude_settings().exists(), "settings.json written in the temporary Claude directory");
+    let before = std::fs::read_to_string(paths.claude_settings()).unwrap();
+    let r = fx.call("PUT", "/api/v1/system/keepalive", Some(json!({ "session": true, "agents": true }))).await;
+    assert_eq!((r.status, r.error_code().as_str()), (StatusCode::BAD_REQUEST, "invalid"), "no Claude Code version seen yet");
+    assert_eq!(std::fs::read_to_string(paths.claude_settings()).unwrap(), before);
+    let r = fx.call("PUT", "/api/v1/system/keepalive", Some(json!({ "session": false, "agents": true }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let hooks: HookStatus = r.json();
+    assert!(!hooks.keepalive_installed && hooks.keepalive_agents_installed);
     let r = fx.call("DELETE", "/api/v1/system/hooks", None).await;
     let hooks: HookStatus = r.json();
-    assert!(!hooks.statusline_installed && !hooks.session_hooks_installed);
+    assert!(!hooks.statusline_installed && !hooks.session_hooks_installed && !hooks.keepalive_agents_installed);
     let actions = fx.audit_actions().await;
     assert!(actions.contains(&"hooks.install".to_string()) && actions.contains(&"hooks.uninstall".to_string()));
+    assert_eq!(actions.iter().filter(|a| *a == "keepalive.set").count(), 1, "a refused change is not audited");
 
     let capture = || Config::load(&paths).unwrap().statusline.capture_titles;
     assert!(!capture());

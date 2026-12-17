@@ -554,6 +554,28 @@ dto! {
         pub miss_causes: Vec<CauseCount>,
         pub recent_misses: Vec<CacheMiss>,
         pub breakers: Vec<CacheBreaker>,
+        pub keepalive: KeepaliveInsights,
+    }
+
+    /// Prompt cache keepalive over the insights window. All zero when it never ran.
+    #[derive(Default)]
+    pub struct KeepaliveInsights {
+        /// Times the Stop hook woke a waiting session.
+        pub wakes: i64,
+        /// Wakes whose next main-conversation request read the cache (cache_read > cache_write).
+        pub confirmed: i64,
+        /// Wakes without which the cache would have expired: the session made a request later than the last request before the wake + 1 hour.
+        pub needed: i64,
+        /// Tokens and cost of the keepalive turns themselves.
+        pub turn_tokens: i64,
+        pub turn_cost_usd: Option<f64>,
+        /// Estimate: cache-read tokens of the keepalive turns of needed wakes, which would have been written again.
+        pub saved_tokens_estimate: i64,
+        /// Estimate in USD: those tokens at (1-hour cache write price - cache read price) of the turn's model; None when a model is unpriced.
+        pub saved_usd_estimate: Option<f64>,
+        /// Workflow agents that were given the 240 s waiting rule.
+        pub agents_instructed: i64,
+        pub last_wake_at: Option<Ts>,
     }
 
     pub struct ModelMixSuggestion {
@@ -760,6 +782,8 @@ dto! {
         pub session_hooks_installed: bool,
         pub last_statusline_at: Option<Ts>,
         pub service_installed: bool,
+        pub keepalive_installed: bool,
+        pub keepalive_agents_installed: bool,
     }
 
     pub struct PricingInfo {
@@ -874,6 +898,14 @@ dto! {
         pub statusline: bool,
         pub session_hooks: bool,
         pub service: bool,
+    }
+
+    /// Request body of `PUT /api/v1/system/keepalive`: desired state of the prompt cache keepalive hooks.
+    #[derive(Default)]
+    #[serde(default)]
+    pub struct KeepaliveRequest {
+        pub session: bool,
+        pub agents: bool,
     }
 
     /// Server-sent events on `/api/v1/events`.

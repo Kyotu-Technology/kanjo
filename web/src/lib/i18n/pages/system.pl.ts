@@ -236,6 +236,7 @@ const pl: typeof en = {
       service_uninstall: 'Usunięto usługę w tle',
       retention_apply: 'Codzienne porządkowanie',
       token_rotate: 'Wymieniono token dostępu',
+      keepalive_set: 'Zmieniono podtrzymanie pamięci podręcznej',
     },
   },
 };

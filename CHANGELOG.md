@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Prompt cache keepalive (beta, off by default): two opt-in settings in Settings, "main session" and "workflow agents". The first adds a `Stop` hook that wakes an idle session with a short model turn about 55 minutes after it started waiting on background work, so the 1-hour prompt cache does not expire. The second adds a `SubagentStart` hook and a 240-second command timeout for workflow agents, whose cache lives 5 minutes. The Insights cache section shows the wakes, how many were needed and an estimated saving. `kanjo up` does not enable it.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

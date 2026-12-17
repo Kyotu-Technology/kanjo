@@ -8,6 +8,7 @@
   import DataTable, { type Column } from '../../lib/ui/DataTable.svelte';
   import EmptyState from '../../lib/ui/EmptyState.svelte';
   import InlineHelp from '../../lib/ui/InlineHelp.svelte';
+  import KeepaliveCard from './KeepaliveCard.svelte';
   import { causeKey, causeTip } from './causes';
   import NextStep from './NextStep.svelte';
 
@@ -141,6 +142,9 @@
         <EmptyState compact icon="check" title={t('pages.insights.cache_box.breakers_none')} />
       {/if}
     </Card>
+  </div>
+  <div class="span-12">
+    <KeepaliveCard k={c.keepalive} {refreshing} />
   </div>
   <div class="span-12">
     <Card title={t('pages.insights.cache_box.misses_title')} flush {refreshing}>

@@ -25,4 +25,4 @@ Every command accepts `--home DIR` (the data directory), `--claude-dir DIR` (Cla
 | `kanjo uninstall` | Remove Kanjo from Claude Code and stop the service. `--purge-data`, `--yes` |
 | `kanjo completions SHELL` | Shell completion for bash, zsh, fish, elvish or PowerShell |
 
-`kanjo statusline` and `kanjo hook` are run by Claude Code, not by you.
+`kanjo statusline`, `kanjo hook`, `kanjo keepalive` and `kanjo keepalive-agent` are run by Claude Code, not by you. The last two belong to the prompt cache keepalive, which is switched on in Settings and not by `kanjo up`: `keepalive` is the `Stop` hook that waits in the background and wakes the session, `keepalive-agent` is the `SubagentStart` hook for workflow agents. Neither opens the database; they hand over through the spool.
