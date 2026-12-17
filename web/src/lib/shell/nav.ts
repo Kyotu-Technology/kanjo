@@ -15,6 +15,7 @@ export const NAV_MAIN: NavItem[] = [
   { route: 'sessions', path: '/sessions', label: 'nav.sessions', icon: 'sessions' },
   { route: 'limits', path: '/limits', label: 'nav.limits', icon: 'limits' },
   { route: 'insights', path: '/insights', label: 'nav.insights', icon: 'insights' },
+  { route: 'cache', path: '/cache', label: 'nav.cache', icon: 'cache' },
   { route: 'alerts', path: '/alerts', label: 'nav.alerts', icon: 'alerts' },
   { route: 'projects', path: '/projects', label: 'nav.projects', icon: 'projects' },
 ];

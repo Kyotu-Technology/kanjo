@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { ApiClient } from '../api/client';
+import { createDataset, type MockRecord } from './data';
 import { createMock, type MockOptions } from './index';
+import { cacheReport } from './views';
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
 
 const NOW = new Date(2026, 10, 26, 15, 30).getTime();
 
@@ -51,10 +57,56 @@ describe('mock limits, insights, alerts and budgets', () => {
     expect(i.anomalies.map((a) => a.kind)).toEqual(expect.arrayContaining(['runaway_session', 'agent_loop']));
   });
 
-  test('the cache report has every expiry kind in order', async () => {
-    const r = await client().cacheReport();
-    expect(r.expiries.map((g) => g.kind)).toEqual(['main_waiting', 'agent', 'main_idle']);
-    expect(r.hit_ratio).toBeCloseTo((await client().insights()).cache.hit_ratio!, 6);
+  test('the cache report has every expiry kind in order and agrees with its days', async () => {
+    for (const now of [NOW, new Date(2026, 2, 3, 9, 0).getTime()]) {
+      const api = client({ clock: () => now });
+      const r = await api.cacheReport();
+      expect(r.expiries.map((g) => g.kind)).toEqual(['main_waiting', 'agent', 'main_idle']);
+      expect(r.expiries.map((g) => g.prevented_by)).toEqual(['session', 'agents', null]);
+      expect(r.expiries.every((g) => g.count > 0 && g.sessions > 0 && g.cost_usd_estimate! > 0)).toBe(true);
+      expect(r.hit_ratio).toBeCloseTo((await api.insights()).cache.hit_ratio!, 6);
+      expect(r.daily.reduce((a, d) => a + d.expiries, 0)).toBe(r.expiries.reduce((a, g) => a + g.count, 0));
+      expect(r.daily.reduce((a, d) => a + d.rewritten_tokens, 0)).toBe(r.expiries.reduce((a, g) => a + g.rewritten_tokens, 0));
+      expect(r.recent_expiries.length).toBeLessThanOrEqual(50);
+      expect(r.recent_expiries.every((e, i, xs) => e.gap_ms > e.ttl_ms && (i === 0 || xs[i - 1].ts >= e.ts))).toBe(true);
+    }
+    const empty = await client({ scenario: 'empty' }).cacheReport();
+    expect(empty.expiries.every((g) => g.count === 0 && g.cost_usd_estimate === 0)).toBe(true);
+    expect([empty.hit_ratio, empty.recent_expiries.length]).toEqual([null, 0]);
+    const redacted = await client({ scenario: 'redacted' }).cacheReport();
+    expect(redacted.recent_expiries.every((e) => /^Project \d+$/.test(e.project))).toBe(true);
+  });
+
+  test('the cache report tells expiry kinds apart as the server does', () => {
+    const ds = createDataset({ scenario: 'empty', clock: () => NOW });
+    const s = NOW - DAY;
+    const tk = (read: number, w5: number, w1h: number) => ({ input: 10, output: 50, cache_read: read, cache_write_5m: w5, cache_write_1h: w1h });
+    const rec = (ts: number, agent: string | null, tokens: ReturnType<typeof tk>): MockRecord => ({
+      id: `r${ts}`, ts, session: 's1', project: 1, model: 'claude-opus-4-5', agent, tokens, cost: null, requests: 1, tools: [], skill: null, mcp: null,
+    });
+    ds.sessions.push({ id: 's1', project: 1, title: 't', branch: 'main', started: s, last: s + 200 * MIN, ctxPct: 0 });
+    ds.records.push(
+      rec(s, null, tk(0, 0, 30_000)),
+      rec(s + MIN, 'Explore', tk(0, 10_000, 0)),
+      rec(s + 2 * MIN, 'Explore', tk(10_000, 500, 0)),
+      rec(s + 8 * MIN, 'Explore', tk(0, 11_000, 0)),
+      rec(s + 70 * MIN, null, tk(0, 0, 31_000)),
+      rec(s + 90 * MIN, null, tk(30_000, 0, 2_000)),
+      rec(s + 200 * MIN, null, tk(0, 0, 32_000)),
+    );
+    const r = cacheReport(ds);
+    expect(r.expiries.map((g) => g.count)).toEqual([1, 1, 1]);
+    expect(r.recent_expiries.map((e) => [e.kind, e.gap_ms, e.ttl_ms, e.rewritten_tokens, e.agent_type])).toEqual([
+      ['main_idle', 110 * MIN, HOUR, 32_000, null],
+      ['main_waiting', 70 * MIN, HOUR, 31_000, null],
+      ['agent', 6 * MIN, 5 * MIN, 11_000, 'Explore'],
+    ]);
+    expect(r.expiries[0].cost_usd_estimate).toBeCloseTo((31_000 * (10 - 0.5)) / 1e6, 9);
+    ds.records[4] = rec(s + 70 * MIN, null, tk(25_000, 0, 31_000));
+    ds.records[6] = { ...rec(s + 200 * MIN, null, tk(0, 0, 32_000)), model: 'claude-nova-preview' };
+    const after = cacheReport(ds);
+    expect(after.expiries.map((g) => g.count)).toEqual([0, 1, 1]);
+    expect(after.expiries[2].cost_usd_estimate).toBeNull();
   });
 
   test('keepalive figures agree with the session events and the request list', async () => {

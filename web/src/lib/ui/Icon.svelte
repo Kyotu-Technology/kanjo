@@ -1,6 +1,7 @@
 <script lang="ts" module>
   const PATHS = {
     dashboard: 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',
+    cache: 'M5 6c0-1.4 3.1-2.5 7-2.5s7 1.1 7 2.5-3.1 2.5-7 2.5S5 7.4 5 6zM5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5',
     usage: 'M5 20V11M12 20V4M19 20v-6M3 20h18',
     sessions: 'M4 5h16v14H4zM8 10l3 2.5L8 15M13 15h3',
     limits: 'M4.5 17a8 8 0 1 1 15 0M12 13l3.5-4M12 13.5v.01',

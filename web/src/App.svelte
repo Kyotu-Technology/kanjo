@@ -20,6 +20,7 @@
     session: () => import('./pages/Session.svelte'),
     limits: () => import('./pages/Limits.svelte'),
     insights: () => import('./pages/Insights.svelte'),
+    cache: () => import('./pages/Cache.svelte'),
     alerts: () => import('./pages/Alerts.svelte'),
     projects: () => import('./pages/Projects.svelte'),
     settings: () => import('./pages/Settings.svelte'),

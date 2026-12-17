@@ -7,10 +7,8 @@
   import Card from '../../lib/ui/Card.svelte';
   import DataTable, { type Column } from '../../lib/ui/DataTable.svelte';
   import EmptyState from '../../lib/ui/EmptyState.svelte';
-  import InlineHelp from '../../lib/ui/InlineHelp.svelte';
-  import KeepaliveCard from './KeepaliveCard.svelte';
-  import { causeKey, causeTip } from './causes';
-  import NextStep from './NextStep.svelte';
+  import { causeKey, causeTip } from '../insights/causes';
+  import NextStep from '../insights/NextStep.svelte';
 
   interface Props {
     cache: CacheInsights;
@@ -21,7 +19,6 @@
     const k = causeKey(cause);
     return k ? tk(`pages.insights.cache_box.cause.${k}`) : t('pages.insights.cache_box.cause.other', { cause: cause.replace(/_/g, ' ') });
   };
-  const quality = $derived(c.hit_ratio === null ? 'none' : c.hit_ratio >= 0.8 ? 'good' : c.hit_ratio >= 0.6 ? 'fair' : 'poor');
   const totalMisses = $derived(c.miss_causes.reduce((a, x) => a + x.count, 0));
   const causes = $derived([...c.miss_causes].sort((a, b) => b.count - a.count));
   const topTip = $derived(causes.length ? causeTip(causes[0].cause) : null);
@@ -58,20 +55,7 @@
 </script>
 
 <div class="cache">
-  <div class="span-5">
-    <Card title={t('pages.insights.cache_box.title')} subtitle={t('pages.insights.cache_box.causes_sub')} {refreshing}>
-      {#snippet actions()}<InlineHelp text={t('pages.insights.cache_help')} />{/snippet}
-      {#if c.hit_ratio !== null}
-        <p class="big">{fmt.ratio(c.hit_ratio)}</p>
-        <p class="sentence">{t('pages.insights.cache_box.sentence', { pct: fmt.ratio(c.hit_ratio) })}</p>
-        <p class="quality">{tk(`pages.insights.cache_box.${quality}`)}</p>
-        <NextStep text={t('pages.insights.cache_box.do')} />
-      {:else}
-        <EmptyState compact icon="info" title={t('pages.insights.cache_box.none')} />
-      {/if}
-    </Card>
-  </div>
-  <div class="span-7">
+  <div class="span-6">
     <ChartCard title={t('pages.insights.cache_box.by_project')} subtitle={t('pages.insights.cache_box.causes_sub')} {refreshing}>
       {#snippet chart()}
         {#if byProject.length}
@@ -118,7 +102,7 @@
       {/snippet}
     </ChartCard>
   </div>
-  <div class="span-6">
+  <div class="span-12">
     <Card title={t('pages.insights.cache_box.breakers_title')} {refreshing}>
       {#if c.breakers.length}
         <ul class="breakers">
@@ -142,9 +126,6 @@
         <EmptyState compact icon="check" title={t('pages.insights.cache_box.breakers_none')} />
       {/if}
     </Card>
-  </div>
-  <div class="span-12">
-    <KeepaliveCard k={c.keepalive} {refreshing} />
   </div>
   <div class="span-12">
     <Card title={t('pages.insights.cache_box.misses_title')} flush {refreshing}>
@@ -186,31 +167,8 @@
   .span-12 {
     grid-column: span 12;
   }
-  .span-7 {
-    grid-column: span 7;
-  }
   .span-6 {
     grid-column: span 6;
-  }
-  .span-5 {
-    grid-column: span 5;
-  }
-  .big {
-    font-size: var(--fs-hero);
-    font-weight: var(--fw-semibold);
-    letter-spacing: -0.03em;
-    line-height: 1;
-  }
-  .sentence {
-    margin-top: var(--sp-3);
-    font-size: var(--fs-md);
-    max-width: 46ch;
-  }
-  .quality {
-    margin-top: var(--sp-2);
-    color: var(--ink-2);
-    font-size: var(--fs-sm);
-    max-width: 52ch;
   }
   .breakers li {
     display: grid;
@@ -252,9 +210,7 @@
     }
   }
   @media (max-width: 1180px) {
-    .span-7,
-    .span-6,
-    .span-5 {
+    .span-6 {
       grid-column: span 12;
     }
   }

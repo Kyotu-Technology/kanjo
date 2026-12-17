@@ -5,6 +5,7 @@ export type RouteName =
   | 'session'
   | 'limits'
   | 'insights'
+  | 'cache'
   | 'alerts'
   | 'projects'
   | 'settings'
@@ -25,6 +26,7 @@ const PATTERNS: [RouteName, string][] = [
   ['session', '/sessions/:id'],
   ['limits', '/limits'],
   ['insights', '/insights'],
+  ['cache', '/cache'],
   ['alerts', '/alerts'],
   ['projects', '/projects'],
   ['settings', '/settings'],

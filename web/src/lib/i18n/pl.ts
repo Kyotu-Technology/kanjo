@@ -1,5 +1,6 @@
 import { plural } from './core';
 import type { Messages } from './en';
+import cachePl from './pages/cache.pl';
 import extrasPl from './pages/extras.pl';
 import settingsPl from './pages/settings.pl';
 import systemPl from './pages/system.pl';
@@ -48,6 +49,7 @@ const pl: Messages = {
     sessions: 'Sesje',
     limits: 'Limity',
     insights: 'Wskazówki',
+    cache: 'Pamięć podręczna',
     alerts: 'Alerty i budżety',
     projects: 'Projekty',
     settings: 'Ustawienia',
@@ -1322,6 +1324,7 @@ const pl: Messages = {
       },
     },
   },
+  cache: cachePl,
   settings: settingsPl,
   system: systemPl,
   shortcuts: extrasPl.shortcuts,

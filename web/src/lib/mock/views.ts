@@ -9,6 +9,8 @@ import type {
   BurnRate,
   Budget,
   CacheBreaker,
+  CacheDay,
+  CacheExpiry,
   CacheReport,
   CacheInsights,
   CacheMiss,
@@ -19,6 +21,8 @@ import type {
   DataStatus,
   Dimension,
   Driver,
+  ExpiryGroup,
+  ExpiryKind,
   Granularity,
   Heatmap,
   Insights,
@@ -1026,28 +1030,93 @@ function sessionAnomalies(ds: Dataset): Anomaly[] {
 
 export function cacheReport(ds: Dataset): CacheReport {
   const now = ds.clock();
-  const ratio = (from: number) => {
-    const t = sumUsage(between(ds.records, from, now + 1)).tokens;
-    const den = t.cache_read + t.cache_write_5m + t.cache_write_1h + t.input;
-    return den > 0 ? t.cache_read / den : null;
-  };
-  const group = (kind: CacheReport['expiries'][number]['kind'], prevented_by: string | null) => ({
-    kind,
-    count: 0,
-    sessions: 0,
-    rewritten_tokens: 0,
-    cost_usd_estimate: 0,
-    prevented_by,
+  const from = now - 30 * DAY;
+  const today = startOfDay(now);
+  const week = now - 7 * DAY;
+  type Sums = { read: number; write: number; input: number };
+  const zero = (): Sums => ({ read: 0, write: 0, input: 0 });
+  const ratio = (s: Sums) => (s.read + s.write + s.input > 0 ? s.read / (s.read + s.write + s.input) : null);
+  const add = (s: Sums, t: MockRecord['tokens']) => ((s.read += t.cache_read), (s.write += t.cache_write_5m + t.cache_write_1h), (s.input += t.input));
+  const days: { start: number; sums: Sums; day: CacheDay }[] = [];
+  for (let d = startOfDay(from); d <= today; d = new Date(new Date(d).getFullYear(), new Date(d).getMonth(), new Date(d).getDate() + 1).getTime()) {
+    const x = new Date(d);
+    const label = `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+    days.push({ start: d, sums: zero(), day: { day: label, hit_ratio: null, cache_read: 0, cache_write: 0, input: 0, expiries: 0, rewritten_tokens: 0 } });
+  }
+  const [all, todaySums, weekSums] = [zero(), zero(), zero()];
+  const active = new Set(ds.sessions.filter((s) => s.last >= from).map((s) => s.id));
+  const bySession = new Map<string, MockRecord[]>();
+  for (const r of ds.records) if (active.has(r.session) && r.ts <= now) bySession.set(r.session, [...(bySession.get(r.session) ?? []), r]);
+  const found: (CacheExpiry & { project_id: number })[] = [];
+  for (const [session, recs] of bySession) {
+    const threads = new Map<string | null, { last: number | null; oneHour: boolean | null; cached: number }>();
+    let lastSide: number | null = null;
+    for (const r of [...recs].sort((a, b) => a.ts - b.ts)) {
+      const t = r.tokens;
+      const side = r.agent !== null;
+      const writes = t.cache_write_5m + t.cache_write_1h;
+      const th = threads.get(r.agent) ?? { last: null, oneHour: null, cached: 0 };
+      threads.set(r.agent, th);
+      if (r.ts >= from) {
+        add(all, t);
+        if (r.ts >= today) add(todaySums, t);
+        if (r.ts >= week) add(weekSums, t);
+        let i = days.length - 1;
+        while (i > 0 && days[i].start > r.ts) i--;
+        const day = days[i];
+        add(day.sums, t);
+        const ttl = (th.oneHour ?? !side) ? HOUR : 5 * 60_000;
+        const rewrote = writes >= 1000 && writes * 100 >= th.cached * 50 && t.cache_read * 100 < th.cached * 50;
+        if (th.last !== null && rewrote && r.ts - th.last > ttl) {
+          const prev = th.last;
+          const kind: ExpiryKind = side ? 'agent' : lastSide !== null && lastSide > prev ? 'main_waiting' : 'main_idle';
+          const written = costOf(r.model, { ...NO_TOKENS, cache_write_5m: t.cache_write_5m, cache_write_1h: t.cache_write_1h });
+          const asRead = costOf(r.model, { ...NO_TOKENS, cache_read: writes });
+          day.day.expiries += 1;
+          day.day.rewritten_tokens += writes;
+          found.push({
+            project_id: r.project,
+            ts: r.ts,
+            session_id: session,
+            project: '',
+            kind,
+            agent_type: r.agent,
+            gap_ms: r.ts - prev,
+            ttl_ms: ttl,
+            rewritten_tokens: writes,
+            cost_usd_estimate: written === null || asRead === null ? null : written - asRead,
+          });
+        }
+      }
+      th.last = r.ts;
+      th.cached = t.cache_read + writes;
+      if (t.cache_write_1h > 0) th.oneHour = true;
+      else if (t.cache_write_5m > 0) th.oneHour = false;
+      if (side) lastSide = r.ts;
+    }
+  }
+  const prevented: Record<ExpiryKind, string | null> = { main_waiting: 'session', agent: 'agents', main_idle: null };
+  const expiries: ExpiryGroup[] = (['main_waiting', 'agent', 'main_idle'] as const).map((kind) => {
+    const of = found.filter((e) => e.kind === kind);
+    return {
+      kind,
+      count: of.length,
+      sessions: new Set(of.map((e) => e.session_id)).size,
+      rewritten_tokens: of.reduce((a, e) => a + e.rewritten_tokens, 0),
+      cost_usd_estimate: of.reduce<number | null>((a, e) => (a === null || e.cost_usd_estimate === null ? null : a + e.cost_usd_estimate), 0),
+      prevented_by: prevented[kind],
+    };
   });
+  found.sort((a, b) => b.ts - a.ts || a.session_id.localeCompare(b.session_id));
   return {
     generated_at: now,
     window_days: 30,
-    hit_ratio: ratio(now - 30 * DAY),
-    hit_ratio_today: ratio(startOfDay(now)),
-    hit_ratio_7d: ratio(now - 7 * DAY),
-    daily: [],
-    expiries: [group('main_waiting', 'session'), group('agent', 'agents'), group('main_idle', null)],
-    recent_expiries: [],
+    hit_ratio: ratio(all),
+    hit_ratio_today: ratio(todaySums),
+    hit_ratio_7d: ratio(weekSums),
+    daily: days.map(({ sums, day }) => ({ ...day, hit_ratio: ratio(sums), cache_read: sums.read, cache_write: sums.write, input: sums.input })),
+    expiries,
+    recent_expiries: found.slice(0, 50).map(({ project_id, ...e }) => ({ ...e, project: projectLabel(ds, project_id) })),
   };
 }
 
