@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { CacheReport, ExpiryGroup } from '../../lib/api/contract';
 import en from '../../lib/i18n/en';
-import { verdict } from './verdict';
+import { sentences, verdict } from './verdict';
 
 const group = (kind: ExpiryGroup['kind'], count: number, cost: number | null = count): ExpiryGroup => ({
   kind,
@@ -41,4 +41,16 @@ test('an unpriced expiry makes the cost unknown', () => {
 
 test('every verdict state has a sentence', () => {
   for (const s of ['no_data', 'none', 'idle_only', 'preventable', 'switch_on', 'already_on']) expect(Object.keys(en.cache.verdict)).toContain(s);
+});
+
+test('the sentences pick the count, the cost variant and the parts', () => {
+  const say = (r: CacheReport, o: Parameters<typeof verdict>[1]) => sentences(r, verdict(r, o));
+  expect(say(report(0, 0, 0), off)).toEqual(['In the last 30 days the prompt cache never expired before Claude Code came back to it.']);
+  expect(say(report(2, 3, 4), off)[1]).toBe('5 of them could have been avoided: keepalive for the main session and workflow agents is off.');
+  expect(say(report(2, 3, 4), { session: true, agents: false })[1]).toBe('3 of them could have been avoided: keepalive for workflow agents is off.');
+  expect(say(report(2, 0, 4), { session: true, agents: false })[1]).toMatch(/^2 of them are of the kind keepalive prevents/);
+  expect(say(report(1, 0, 0), null)[1]).toBe('One of them could have been avoided with keepalive.');
+  expect(say(report(0, 0, 1), off)[1]).toBe(en.cache.verdict.idle_only);
+  expect(say(report(2, 3, 4, 0.8, null), on)[0]).toBe('In the last 30 days the prompt cache expired 9 times and about 9,000 tokens were written again.');
+  expect(say(report(2, 3, 4), on)[0]).toMatch(/^In the last 30 days the prompt cache expired 9 times and about 9,000 tokens were written again \(about .*9.*, estimate\)\.$/);
 });

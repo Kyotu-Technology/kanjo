@@ -1,7 +1,7 @@
 //! Prompt cache report: hit ratios and cache expiries over the last 30 days, read from request rows only.
 //!
 //! A thread is the main conversation of a session or one agent of it (sidechain rows with the same `agent_id`;
-//! sidechain rows without one share a thread). An expiry is a request that came later than the cache lifetime after
+//! sidechain rows without one, from older transcripts, cannot be told apart by agent and are never counted as expiries). An expiry is a request that came later than the cache lifetime after
 //! the previous request of its thread and wrote most of that request's cached context again instead of reading it. The thresholds behind that
 //! are estimates (see [`crate::thresholds`]).
 
@@ -95,6 +95,7 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
         let side: bool = r.get(8)?;
         let writes = w5 + w1h;
         let key = if side { Some(r.get::<_, Option<String>>(9)?.unwrap_or_default()) } else { None };
+        let anonymous = key.as_deref() == Some("");
         let thread = threads.entry(key).or_default();
         if ts >= from {
             all.add(read, writes, input);
@@ -111,7 +112,7 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
             let rewrote = writes >= EXPIRY_MIN_REWRITE_TOKENS
                 && writes * 100 >= thread.cached * EXPIRY_MIN_REWRITE_PCT
                 && read * 100 < thread.cached * EXPIRY_MAX_READ_PCT;
-            if let Some(prev) = thread.last_ts.filter(|prev| rewrote && ts - prev > ttl) {
+            if let Some(prev) = thread.last_ts.filter(|prev| !anonymous && rewrote && ts - prev > ttl) {
                 let kind = if side {
                     ExpiryKind::Agent
                 } else if last_side.is_some_and(|s| s > prev) {

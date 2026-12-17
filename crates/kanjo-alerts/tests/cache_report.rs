@@ -203,6 +203,20 @@ fn interleaved_agents_keep_their_own_gaps() {
 }
 
 #[test]
+fn agents_without_an_id_are_never_expiries() {
+    let t = store();
+    let p = t.project("shop");
+    let s = NOW - DAY_MS;
+    let mut a = agent(req(p, "s1", s, 30_000, 10_000, 0), "a");
+    a.agent_id = None;
+    let mut b = agent(req(p, "s1", s + 6 * MIN, 0, 30_000, 0), "b");
+    b.agent_id = None;
+    t.insert(&a);
+    t.insert(&b);
+    none(&report(&t));
+}
+
+#[test]
 fn agent_traffic_turns_a_main_gap_into_waiting() {
     let t = store();
     let p = t.project("shop");

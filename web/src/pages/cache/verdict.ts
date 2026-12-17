@@ -1,4 +1,5 @@
 import type { CacheReport } from '../../lib/api/contract';
+import { fmt, t, tk, tn } from '../../lib/i18n/index.svelte';
 
 export type Part = 'session' | 'agents';
 
@@ -28,4 +29,20 @@ export function verdict(r: CacheReport, on: Record<Part, boolean> | null): Verdi
   if (preventable === 0) return { ...base, state: 'idle_only' };
   if (!on) return { ...base, state: 'preventable' };
   return { ...base, state: off.length ? 'switch_on' : 'already_on' };
+}
+
+/** The verdict as one or two sentences in the current language. */
+export function sentences(r: CacheReport, v: Verdict): string[] {
+  const days = r.window_days;
+  if (v.state === 'no_data' || v.state === 'none') return [t(`cache.verdict.${v.state}`, { days })];
+  const tokens = fmt.compact(v.tokens);
+  const first =
+    v.cost === null ? tn('cache.verdict.expired_unpriced', v.count, { days, tokens }) : tn('cache.verdict.expired', v.count, { days, tokens, cost: fmt.money(v.cost) });
+  const names = v.off.map((p) => tk(`cache.part.${p}`));
+  const parts = names.length > 1 ? t('cache.verdict.and', { a: names[0], b: names[1] }) : (names[0] ?? '');
+  const second =
+    v.state === 'idle_only'
+      ? t('cache.verdict.idle_only')
+      : tn(`cache.verdict.${v.state}` as 'cache.verdict.preventable', v.state === 'switch_on' ? v.offCount : v.preventable, { parts });
+  return [first, second];
 }

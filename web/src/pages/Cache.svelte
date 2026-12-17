@@ -1,7 +1,7 @@
 <script lang="ts">
   import { queries } from '../lib/api/queries';
   import { useQuery } from '../lib/api/query.svelte';
-  import { fmt, t, tk, tn } from '../lib/i18n/index.svelte';
+  import { fmt, t } from '../lib/i18n/index.svelte';
   import { href } from '../lib/router';
   import { api, describeError } from '../lib/stores/app.svelte';
   import { runExport } from '../lib/shell/actions';
@@ -17,7 +17,7 @@
   import KindsCard from './cache/KindsCard.svelte';
   import RecentCard from './cache/RecentCard.svelte';
   import Tiles from './cache/Tiles.svelte';
-  import { verdict } from './cache/verdict';
+  import { sentences as say, verdict } from './cache/verdict';
 
   const report = useQuery(() => queries.cacheReport());
   const insights = useQuery(() => queries.insights());
@@ -27,20 +27,7 @@
   const on = $derived(hooks ? { session: hooks.keepalive_installed, agents: hooks.keepalive_agents_installed } : null);
   const v = $derived(r ? verdict(r, on) : null);
 
-  const sentences = $derived.by(() => {
-    if (!r || !v) return [];
-    const days = r.window_days;
-    if (v.state === 'no_data' || v.state === 'none') return [t(`cache.verdict.${v.state}`, { days })];
-    const tokens = fmt.compact(v.tokens);
-    const first =
-      v.cost === null
-        ? tn('cache.verdict.expired_unpriced', v.count, { days, tokens })
-        : tn('cache.verdict.expired', v.count, { days, tokens, cost: fmt.money(v.cost) });
-    const names = v.off.map((p) => tk(`cache.part.${p}`));
-    const parts = names.length > 1 ? t('cache.verdict.and', { a: names[0], b: names[1] }) : (names[0] ?? '');
-    const second = v.state === 'idle_only' ? t('cache.verdict.idle_only') : tn(`cache.verdict.${v.state}` as 'cache.verdict.preventable', v.state === 'switch_on' ? v.offCount : v.preventable, { parts });
-    return [first, second];
-  });
+  const sentences = $derived(r && v ? say(r, v) : []);
 
   const exp: PageExport = {
     kind: 'json',
@@ -66,7 +53,7 @@
     <section class="answer" aria-labelledby="cache-answer">
       <p id="cache-answer" class="sentence">{sentences[0]}</p>
       {#if sentences[1]}<p class="second">{sentences[1]}</p>{/if}
-      {#if v.state === 'switch_on'}
+      {#if v.state === 'switch_on' || v.state === 'preventable'}
         <p class="act"><Button variant="primary" icon="settings" href={href('/settings', { section: 'keepalive' })}>{t('cache.verdict.action')}</Button></p>
       {/if}
     </section>

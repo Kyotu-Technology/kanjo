@@ -22,7 +22,7 @@
 </script>
 
 <Card title={t('cache.recent.title')} flush {refreshing}>
-  <DataTable caption={t('cache.recent.title')} rows={items} {columns} rowKey={(e) => e.session_id + e.ts + e.kind} bind:sortKey bind:sortDir dense empty={t('cache.recent.none')}>
+  <DataTable caption={t('cache.recent.title')} rows={items} {columns} rowKey={(e) => String(items.indexOf(e))} bind:sortKey bind:sortDir dense empty={t('cache.recent.none')}>
     {#snippet cell(e, col)}
       {#if col.key === 'when'}<span class="nowrap">{fmt.dateTime(e.ts)}</span>
       {:else if col.key === 'session'}<a class="nowrap" href={href(`/sessions/${encodeURIComponent(e.session_id)}`)}>{e.project}</a>
