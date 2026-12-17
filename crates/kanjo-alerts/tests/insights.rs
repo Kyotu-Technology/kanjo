@@ -225,6 +225,25 @@ fn keepalive_counts_confirmed_and_needed_wakes() {
 }
 
 #[test]
+fn keepalive_chain_is_needed_only_when_it_reaches_an_ordinary_request() {
+    let t = store();
+    let p = t.project("shop");
+    let w = NOW - DAY_MS;
+    for (session, resumed) in [("used", true), ("idle", false)] {
+        t.insert(&cached(p, session, w - 55 * MIN, 0, 40_000));
+        for wake in [w, w + 55 * MIN, w + 110 * MIN] {
+            t.insert(&cached(p, session, wake + 10_000, 40_000, 100));
+            event(&t, session, wake, "KeepaliveWake");
+        }
+        if resumed {
+            t.insert(&cached(p, session, w + 140 * MIN, 40_000, 100));
+        }
+    }
+    let k = insights(&t.store, &ctx()).unwrap().cache.keepalive;
+    assert_eq!((k.wakes, k.confirmed, k.needed, k.saved_tokens_estimate), (6, 6, 3, 120_000));
+}
+
+#[test]
 fn keepalive_of_an_unpriced_model_has_no_cost() {
     let t = store();
     let p = t.project("shop");

@@ -26,7 +26,7 @@
       hooks = await api().setKeepalive(r);
       cache.invalidate(['system']);
     } catch (e) {
-      const tooOld = part === 'session' && value && !hooks.keepalive_installed && asApiError(e).code === 'invalid';
+      const tooOld = part === 'session' && value && !hooks.keepalive_installed && asApiError(e).message.includes(MIN_CLAUDE_CODE);
       error = tooOld ? t('settings.keepalive.too_old', { version: MIN_CLAUDE_CODE }) : t('settings.keepalive.failed', { message: describeError(e) });
     } finally {
       busy = false;
