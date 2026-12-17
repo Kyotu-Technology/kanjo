@@ -1,7 +1,7 @@
 import type { Alert } from '../../lib/api/contract';
 import { href } from '../../lib/router';
 
-export type AlertLink = { kind: 'session' | 'project' | 'limits' | 'insights' | 'usage'; href: string } | { kind: 'budget'; id: number };
+export type AlertLink = { kind: 'session' | 'project' | 'limits' | 'insights' | 'cache' | 'usage'; href: string } | { kind: 'budget'; id: number };
 
 /** Where an alert leads: the session or budget it names, else the page that explains it. */
 export function alertLink(a: Alert): AlertLink | null {
@@ -17,6 +17,8 @@ export function alertLink(a: Alert): AlertLink | null {
       return { kind: 'limits', href: href('/limits') };
     case 'cost_spike':
       return { kind: 'usage', href: href('/usage') };
+    case 'cache_miss_streak':
+      return { kind: 'cache', href: href('/cache') };
     default:
       return { kind: 'insights', href: href('/insights') };
   }

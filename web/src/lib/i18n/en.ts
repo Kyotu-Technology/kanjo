@@ -1,4 +1,5 @@
 import { plural } from './core';
+import cacheEn from './pages/cache.en';
 import extrasEn from './pages/extras.en';
 import settingsEn from './pages/settings.en';
 import systemEn from './pages/system.en';
@@ -47,6 +48,7 @@ const en = {
     sessions: 'Sessions',
     limits: 'Limits',
     insights: 'Insights',
+    cache: 'Cache',
     alerts: 'Alerts and budgets',
     projects: 'Projects',
     settings: 'Settings',
@@ -965,6 +967,7 @@ const en = {
         limits: 'Open Limits',
         budget: 'See budget',
         insights: 'Open Insights',
+        cache: 'Open Cache',
         usage: 'Open Usage',
       },
       budget: {
@@ -1248,6 +1251,7 @@ const en = {
       },
     },
   },
+  cache: cacheEn,
   settings: settingsEn,
   system: systemEn,
   shortcuts: extrasEn.shortcuts,

@@ -341,7 +341,36 @@ function generate(now: number, rand: () => number, withUnpriced: boolean): { ses
     sessions.push(s);
   }
   records.sort((a, b) => a.ts - b.ts);
+  expireSome(records);
   return { sessions, records };
+}
+
+/** Turns a few requests that follow a pause longer than the cache lifetime into cache expiries: the context is written again instead of read. */
+function expireSome(records: MockRecord[]): void {
+  const threads = new Map<string, { ts: number; oneHour: boolean | null; cached: number }>();
+  for (const r of records) {
+    const key = `${r.session}/${r.agent ?? ''}`;
+    const th = threads.get(key);
+    const t = r.tokens;
+    const ttl = (th?.oneHour ?? r.agent === null) ? HOUR : 5 * 60_000;
+    const roll = unit(r.id);
+    if (th && r.ts - th.ts > ttl && th.cached >= 4000 && roll < (r.agent === null ? 0.06 : 0.2)) {
+      t.cache_read = Math.round(th.cached * 0.04);
+      t.cache_write_5m = Math.round(th.cached * (0.6 + roll * 1.5));
+      t.cache_write_1h = 0;
+      r.cost = costOf(r.model, t);
+    }
+    const oneHour = t.cache_write_1h > 0 ? true : t.cache_write_5m > 0 ? false : (th?.oneHour ?? null);
+    threads.set(key, { ts: r.ts, oneHour, cached: t.cache_read + t.cache_write_5m + t.cache_write_1h });
+  }
+}
+
+function unit(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 function hashHex(input: string): string {

@@ -628,6 +628,70 @@ dto! {
         pub anomalies: Vec<Anomaly>,
     }
 
+    /// Why a prompt cache expired. Detected from request rows, so it covers agents too.
+    #[derive(Copy, PartialEq, Eq)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ExpiryKind {
+        /// The main conversation waited longer than its cache lifetime while its agents or background work ran.
+        MainWaiting,
+        /// An agent paused longer than its cache lifetime.
+        Agent,
+        /// The main conversation sat idle with nothing running.
+        MainIdle,
+    }
+
+    pub struct CacheDay {
+        /// `YYYY-MM-DD`, local day.
+        pub day: String,
+        pub hit_ratio: Option<f64>,
+        pub cache_read: i64,
+        pub cache_write: i64,
+        pub input: i64,
+        pub expiries: i64,
+        pub rewritten_tokens: i64,
+    }
+
+    pub struct ExpiryGroup {
+        pub kind: ExpiryKind,
+        pub count: i64,
+        pub sessions: i64,
+        pub rewritten_tokens: i64,
+        /// Estimate: rewritten tokens at their cache write price minus the cache read price; None when a model is unpriced.
+        pub cost_usd_estimate: Option<f64>,
+        /// Keepalive part that prevents this kind: `session`, `agents`, or None when nothing does.
+        pub prevented_by: Option<String>,
+    }
+
+    pub struct CacheExpiry {
+        pub ts: Ts,
+        pub session_id: String,
+        pub project: String,
+        pub kind: ExpiryKind,
+        pub agent_type: Option<String>,
+        /// Time since the previous request of the same conversation or agent.
+        pub gap_ms: i64,
+        /// Cache lifetime in force: 5 minutes or 1 hour, from the latest cache write before the request.
+        pub ttl_ms: i64,
+        pub rewritten_tokens: i64,
+        pub cost_usd_estimate: Option<f64>,
+    }
+
+    /// Prompt cache hit ratios and expiries over the last 30 days. Expiries are estimates read from request rows.
+    pub struct CacheReport {
+        pub generated_at: Ts,
+        pub window_days: i64,
+        /// cache read / (cache read + cache write + uncached input) over the window, today (local day) and the last 7 days.
+        pub hit_ratio: Option<f64>,
+        pub hit_ratio_today: Option<f64>,
+        pub hit_ratio_7d: Option<f64>,
+        /// One entry per local day the window touches, oldest first; the first day is partial.
+        pub daily: Vec<CacheDay>,
+        /// One entry per kind, always all three, in the order main_waiting, agent, main_idle.
+        pub expiries: Vec<ExpiryGroup>,
+        /// Newest first, at most 50.
+        pub recent_expiries: Vec<CacheExpiry>,
+    }
+
     // ------------------------------------------------------- alerts and budgets
 
     #[derive(Copy, PartialEq, Eq, Hash)]

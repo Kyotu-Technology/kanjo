@@ -67,7 +67,7 @@ The name comes from the Japanese 勘定 (kanjō), the reckoning: the bill you as
 
 **Is our plan the right one?** Kanjo compares the API-equivalent value of your usage with what your subscription costs and suggests keeping the plan, moving up or down a tier (Pro, Max and Ultra, or the Standard and Premium seats of the Team plan), or switching to API billing.
 
-**Where are we wasting money?** The Insights page shows how much comes back from the prompt cache and why it broke, suggests a cheaper model mix with an estimated saving, and lists sessions close to their context limit.
+**Where are we wasting money?** The Cache page shows how much comes back from the prompt cache, why it broke and whether sessions or agents lose their cache to expiry, which the keepalive can prevent. The Insights page suggests a cheaper model mix with an estimated saving, and lists sessions close to their context limit.
 
 **Will someone tell me before it happens?** Alerts fire at limit thresholds, when the forecast says a limit will run out before it resets, on budgets per project, client, day, week or month, and on cost spikes, runaway sessions and agent loops. They appear in the dashboard and as desktop notifications; nothing goes by e-mail or chat.
 

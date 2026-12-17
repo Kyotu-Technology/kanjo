@@ -7,6 +7,7 @@
 //! is read, in the language asked for. All thresholds live in [`thresholds`].
 
 mod budgets;
+mod cache_report;
 mod detect;
 mod insights;
 pub mod notify;
@@ -16,6 +17,7 @@ mod stored;
 pub mod thresholds;
 
 pub use budgets::{budgets, create_budget, delete_budget, update_budget};
+pub use cache_report::cache_report;
 pub use insights::insights;
 pub use render::render;
 

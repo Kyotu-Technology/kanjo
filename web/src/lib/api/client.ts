@@ -6,6 +6,7 @@ import type {
   Breakdown,
   Budget,
   BudgetInput,
+  CacheReport,
   Comparison,
   Health,
   Heatmap,
@@ -134,6 +135,7 @@ export class ApiClient {
   compare = (period: 'week' | 'month', offset = 0) => this.request<Comparison>('GET', 'compare', { query: { period, offset } });
   plan = () => this.request<PlanFit>('GET', 'plan');
   insights = () => this.request<Insights>('GET', 'insights');
+  cacheReport = () => this.request<CacheReport>('GET', 'cache');
   alerts = (q: QueryParams = {}) => this.request<AlertList>('GET', 'alerts', { query: q });
   ackAlert = (id: number | null) => this.request<{ acknowledged: number }>('POST', 'alerts/ack', { body: { id } });
   budgets = () => this.request<Budget[]>('GET', 'budgets');

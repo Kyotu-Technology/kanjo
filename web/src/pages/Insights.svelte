@@ -12,13 +12,14 @@
   import PageHeader from '../lib/ui/PageHeader.svelte';
   import Skeleton from '../lib/ui/Skeleton.svelte';
   import Anomalies from './insights/Anomalies.svelte';
-  import CacheSection from './insights/CacheSection.svelte';
+  import CacheSummary from './insights/CacheSummary.svelte';
   import ContextCard from './insights/ContextCard.svelte';
   import ModelMix from './insights/ModelMix.svelte';
   import PlanFitCard from './insights/PlanFitCard.svelte';
 
   const insights = useQuery(() => queries.insights());
   const plan = useQuery(() => queries.plan());
+  const cache = useQuery(() => queries.cacheReport());
   const d = $derived(insights.data);
   const p = $derived(plan.data);
   const err = $derived((insights.error && !d) || (plan.error && !p));
@@ -71,7 +72,7 @@
         <ModelMix items={d.model_mix} refreshing={insights.refreshing} />
         <ContextCard items={d.context_warnings} refreshing={insights.refreshing} />
       </div>
-      <CacheSection cache={d.cache} refreshing={insights.refreshing} />
+      {#if cache.data}<CacheSummary r={cache.data} refreshing={cache.refreshing} />{:else if !cache.error}<Card><Skeleton lines={3} /></Card>{/if}
       <Anomalies items={d.anomalies} refreshing={insights.refreshing} />
     {:else}
       <div class="two">

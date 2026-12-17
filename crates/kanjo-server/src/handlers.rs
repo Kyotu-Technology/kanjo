@@ -47,6 +47,7 @@ pub fn router(state: AppState) -> Router {
         .route("/compare", get(compare))
         .route("/plan", get(plan))
         .route("/insights", get(insights))
+        .route("/cache", get(cache_report))
         .route("/alerts", get(alerts))
         .route("/alerts/ack", post(ack))
         .route("/budgets", get(budgets).post(create_budget))
@@ -147,6 +148,7 @@ read!(overview, Overview, kanjo_analytics::overview);
 read!(projects, Vec<Project>, kanjo_analytics::projects);
 read!(plan, PlanFit, kanjo_analytics::plan_fit);
 read!(insights, Insights, kanjo_alerts::insights);
+read!(cache_report, CacheReport, kanjo_alerts::cache_report);
 read!(budgets, Vec<Budget>, kanjo_alerts::budgets);
 read_q!(usage, UsageReport, kanjo_analytics::usage_report);
 read_q!(breakdown, Breakdown, kanjo_analytics::breakdown);

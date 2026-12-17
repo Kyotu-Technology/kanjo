@@ -8,6 +8,7 @@ import type {
   Block,
   Breakdown,
   Budget,
+  CacheReport,
   Comparison,
   Heatmap,
   Insights,
@@ -46,6 +47,7 @@ export const queries = {
   }),
   plan: (): QueryOptions<PlanFit> => ({ key: 'plan', fetch: () => api().plan(), tags: ['usage', 'settings'], staleMs: 300_000 }),
   insights: (): QueryOptions<Insights> => ({ key: 'insights', fetch: () => api().insights(), tags: ['usage'], staleMs: 120_000 }),
+  cacheReport: (): QueryOptions<CacheReport> => ({ key: 'cache-report', fetch: () => api().cacheReport(), tags: ['usage'], staleMs: 120_000 }),
   alerts: (p: QueryParams): QueryOptions<AlertList> => ({ key: queryKey('alerts', p), fetch: () => api().alerts(p), tags: ['alerts'] }),
   budgets: (): QueryOptions<Budget[]> => ({ key: 'budgets', fetch: () => api().budgets(), tags: ['budgets', 'usage'] }),
   system: (lang?: string): QueryOptions<SystemInfo> => ({
