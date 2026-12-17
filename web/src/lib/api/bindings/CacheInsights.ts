@@ -3,9 +3,10 @@ import type { CacheBreaker } from "./CacheBreaker";
 import type { CacheMiss } from "./CacheMiss";
 import type { CacheRow } from "./CacheRow";
 import type { CauseCount } from "./CauseCount";
+import type { KeepaliveInsights } from "./KeepaliveInsights";
 
 export type CacheInsights = { 
 /**
  * cache read / (cache read + cache write + uncached input), last 30 days.
  */
-hit_ratio: number | null, by_project: Array<CacheRow>, miss_causes: Array<CauseCount>, recent_misses: Array<CacheMiss>, breakers: Array<CacheBreaker>, };
+hit_ratio: number | null, by_project: Array<CacheRow>, miss_causes: Array<CauseCount>, recent_misses: Array<CacheMiss>, breakers: Array<CacheBreaker>, keepalive: KeepaliveInsights, };

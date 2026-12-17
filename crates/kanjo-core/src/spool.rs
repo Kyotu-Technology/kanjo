@@ -32,6 +32,8 @@ pub struct HookRecord {
 
 pub const SPOOL_PREFIX: &str = "spool-";
 pub const SPOOL_SUFFIX: &str = ".ndjson";
+pub const KEEPALIVE_WAKE: &str = "KeepaliveWake";
+pub const KEEPALIVE_AGENT: &str = "KeepaliveAgent";
 
 /// One file per UTC day, so the agent can delete fully consumed days.
 pub fn file_for(spool_dir: &Path, ts: i64) -> PathBuf {

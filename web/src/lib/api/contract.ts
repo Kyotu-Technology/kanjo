@@ -46,6 +46,8 @@ export type { HookInstallRequest } from './bindings/HookInstallRequest';
 export type { HookStatus } from './bindings/HookStatus';
 export type { IngestStatus } from './bindings/IngestStatus';
 export type { Insights } from './bindings/Insights';
+export type { KeepaliveInsights } from './bindings/KeepaliveInsights';
+export type { KeepaliveRequest } from './bindings/KeepaliveRequest';
 export type { KeySource } from './bindings/KeySource';
 export type { Language } from './bindings/Language';
 export type { LimitEstimate } from './bindings/LimitEstimate';

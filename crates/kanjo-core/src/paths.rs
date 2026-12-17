@@ -67,6 +67,10 @@ impl Paths {
     pub fn open_dir(&self) -> PathBuf {
         self.home.join("open")
     }
+    /// Marker files of waiting keepalive hooks, one per session.
+    pub fn keepalive_dir(&self) -> PathBuf {
+        self.home.join("keepalive")
+    }
     pub fn log_dir(&self) -> PathBuf {
         self.home.join("logs")
     }

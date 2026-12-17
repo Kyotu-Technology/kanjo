@@ -132,7 +132,14 @@ fn cache(conn: &Connection, ctx: &Ctx, from: i64, redact: bool) -> Result<CacheI
     breakers.sort_by(|a, b| b.misses_after.cmp(&a.misses_after).then(b.change.ts.cmp(&a.change.ts)));
     breakers.truncate(MAX_BREAKERS);
 
-    Ok(CacheInsights { hit_ratio: total.cache_hit_ratio(), by_project, miss_causes, recent_misses, breakers })
+    Ok(CacheInsights {
+        hit_ratio: total.cache_hit_ratio(),
+        by_project,
+        miss_causes,
+        recent_misses,
+        breakers,
+        keepalive: Default::default(),
+    })
 }
 
 struct MissRow {

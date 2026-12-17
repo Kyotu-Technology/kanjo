@@ -327,6 +327,8 @@ fn hook_status(i: &Inner, ctx: &kanjo_core::Ctx) -> Result<HookStatus, ApiErr> {
             session_hooks_installed: false,
             last_statusline_at: None,
             service_installed: false,
+            keepalive_installed: false,
+            keepalive_agents_installed: false,
         }
     } else {
         kanjo_setup::hook_status(&i.paths, &i.config())
