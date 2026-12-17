@@ -2,7 +2,7 @@
 //!
 //! A thread is the main conversation of a session or one agent of it (sidechain rows with the same `agent_id`;
 //! sidechain rows without one share a thread). An expiry is a request that came later than the cache lifetime after
-//! the previous request of its thread and wrote the prompt again instead of reading it. The thresholds behind that
+//! the previous request of its thread and wrote most of that request's cached context again instead of reading it. The thresholds behind that
 //! are estimates (see [`crate::thresholds`]).
 
 use crate::insights::label_sql;
@@ -49,6 +49,8 @@ struct Thread {
     last_ts: Option<i64>,
     /// Class of the latest cache write: true for 1 hour, false for 5 minutes.
     one_hour: Option<bool>,
+    /// Cache read plus cache writes of the latest request.
+    cached: i64,
 }
 
 struct Found {
@@ -106,7 +108,9 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
             let (_, sums, day) = &mut days[i];
             sums.add(read, writes, input);
             let ttl = if thread.one_hour.unwrap_or(!side) { CACHE_TTL_1H_MS } else { CACHE_TTL_5M_MS };
-            let rewrote = writes >= EXPIRY_MIN_REWRITE_TOKENS && read * 100 < writes * EXPIRY_MAX_READ_PCT;
+            let rewrote = writes >= EXPIRY_MIN_REWRITE_TOKENS
+                && writes * 100 >= thread.cached * EXPIRY_MIN_REWRITE_PCT
+                && read * 100 < thread.cached * EXPIRY_MAX_READ_PCT;
             if let Some(prev) = thread.last_ts.filter(|prev| rewrote && ts - prev > ttl) {
                 let kind = if side {
                     ExpiryKind::Agent
@@ -137,6 +141,7 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
             }
         }
         thread.last_ts = Some(ts);
+        thread.cached = read + writes;
         if w1h > 0 {
             thread.one_hour = Some(true);
         } else if w5 > 0 {

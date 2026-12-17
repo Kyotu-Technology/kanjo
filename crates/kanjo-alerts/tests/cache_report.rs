@@ -126,13 +126,46 @@ fn small_rewrites_and_read_heavy_requests_are_ignored() {
     t.insert(&req(p, "s1", s + 2 * HOUR, 0, 0, 999));
     t.insert(&req(p, "s2", s, 0, 0, 40_000));
     t.insert(&req(p, "s2", s + 2 * HOUR, 40_000, 0, 2_000));
-    t.insert(&req(p, "s3", s, 0, 0, 40_000));
-    t.insert(&req(p, "s3", s + 2 * HOUR, 1_000, 0, 10_000));
-    t.insert(&req(p, "s4", s, 0, 0, 40_000));
-    t.insert(&req(p, "s4", s + 2 * HOUR, 999, 0, 10_000));
+    t.insert(&req(p, "s3", s, 10_000, 0, 30_000));
+    t.insert(&req(p, "s3", s + 2 * HOUR, 20_000, 0, 20_000));
+    t.insert(&req(p, "s4", s, 10_000, 0, 30_000));
+    t.insert(&req(p, "s4", s + 2 * HOUR, 19_999, 0, 20_000));
     let r = report(&t);
     only(&r, ExpiryKind::MainIdle, 1);
-    assert_eq!(r.recent_expiries[0].session_id, "s4", "a read just under 10% of the writes still counts");
+    assert_eq!(r.recent_expiries[0].session_id, "s4", "a read just under half the previous context still counts");
+}
+
+#[test]
+fn a_shared_prefix_still_read_does_not_hide_a_rewrite() {
+    let t = store();
+    let p = t.project("shop");
+    let s = NOW - DAY_MS;
+    t.insert(&req(p, "s1", s, 0, 0, 20_000));
+    t.insert(&req(p, "s1", s + 10 * MIN, 18_000, 0, 62_000));
+    t.insert(&req(p, "s1", s + 3 * HOUR, 18_000, 0, 63_000));
+    let r = report(&t);
+    only(&r, ExpiryKind::MainIdle, 1);
+    assert_eq!((r.recent_expiries[0].gap_ms, r.recent_expiries[0].rewritten_tokens), (170 * MIN, 63_000));
+}
+
+#[test]
+fn a_compaction_after_a_long_gap_is_no_expiry() {
+    let t = store();
+    let p = t.project("shop");
+    let s = NOW - DAY_MS;
+    t.insert(&req(p, "s1", s, 120_000, 0, 2_000));
+    t.insert(&req(p, "s1", s + 3 * HOUR, 0, 0, 9_000));
+    none(&report(&t));
+}
+
+#[test]
+fn new_input_on_a_context_read_in_full_is_no_expiry() {
+    let t = store();
+    let p = t.project("shop");
+    let s = NOW - DAY_MS;
+    t.insert(&req(p, "s1", s, 0, 0, 30_000));
+    t.insert(&req(p, "s1", s + 3 * HOUR, 30_000, 0, 45_000));
+    none(&report(&t));
 }
 
 #[test]

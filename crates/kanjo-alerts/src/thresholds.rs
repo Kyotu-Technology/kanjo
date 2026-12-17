@@ -72,8 +72,12 @@ pub const CACHE_TTL_1H_MS: i64 = HOUR_MS;
 /// Cache report, an estimate: a request after a gap longer than the cache lifetime counts as an expiry only when it
 /// writes at least this many tokens to the cache...
 pub const EXPIRY_MIN_REWRITE_TOKENS: i64 = 1000;
-/// ...and reads less than this percentage of what it writes.
-pub const EXPIRY_MAX_READ_PCT: i64 = 10;
+/// ...writes at least this percentage of the cached context of the previous request of its thread (its cache read
+/// plus cache writes), so a compaction writing a short summary does not count...
+pub const EXPIRY_MIN_REWRITE_PCT: i64 = 50;
+/// ...and reads less than this percentage of that cached context, so a shared prefix that is still read does not hide
+/// an expiry, while new input on top of a context read in full does not count.
+pub const EXPIRY_MAX_READ_PCT: i64 = 50;
 /// Number of most recent cache expiries listed in the cache report.
 pub const RECENT_EXPIRIES: usize = 50;
 
