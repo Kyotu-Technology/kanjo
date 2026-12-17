@@ -67,7 +67,7 @@ Nazwa pochodzi od japońskiego 勘定 (kanjō), czyli rachunku: tego, o który p
 
 **Czy mamy dobry plan?** Kanjo porównuje wartość Twojego użycia po cenach API z ceną subskrypcji i radzi zostać przy obecnym planie, przejść poziom wyżej lub niżej (Pro, Max i Ultra albo stanowiska Standard i Premium w planie Team) albo przejść na rozliczenie za API.
 
-**Gdzie przepalamy pieniądze?** Strona Wskazówki pokazuje, ile wraca z cache promptów i dlaczego cache się zepsuł, podpowiada tańszy dobór modeli z szacowaną oszczędnością i wymienia sesje bliskie limitu kontekstu.
+**Gdzie przepalamy pieniądze?** Strona Cache pokazuje, ile wraca z cache promptów, dlaczego cache się zepsuł i czy sesje lub agenci tracą cache przez wygaśnięcie, czemu zapobiega podtrzymywanie cache. Strona Wskazówki podpowiada tańszy dobór modeli z szacowaną oszczędnością i wymienia sesje bliskie limitu kontekstu.
 
 **Czy ktoś mnie uprzedzi, zanim to się stanie?** Alerty odpalają się po przekroczeniu progów limitu, gdy prognoza mówi, że limit skończy się przed resetem, przy budżetach na projekt, klienta, dzień, tydzień lub miesiąc oraz przy skokach kosztów, sesjach, które wymknęły się spod kontroli, i pętlach agentów. Widać je na dashboardzie i jako powiadomienia systemowe; nic nie idzie e-mailem ani na komunikator.
 
