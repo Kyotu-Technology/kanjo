@@ -131,6 +131,10 @@ async fn every_get_route_answers_with_its_documented_type() {
     let _: Comparison = fx.get("/api/v1/compare?period=month&offset=1").await;
     let _: PlanFit = fx.get("/api/v1/plan").await;
     let _: Insights = fx.get("/api/v1/insights").await;
+    let cache: CacheReport = fx.get("/api/v1/cache").await;
+    let kinds: Vec<(ExpiryKind, bool)> = cache.expiries.iter().map(|g| (g.kind, g.count > 0)).collect();
+    assert_eq!(kinds, vec![(ExpiryKind::MainWaiting, true), (ExpiryKind::Agent, true), (ExpiryKind::MainIdle, true)]);
+    assert!(cache.hit_ratio.is_some() && !cache.recent_expiries.is_empty());
     let alerts: AlertList = fx.get("/api/v1/alerts?lang=pl").await;
     assert!(alerts.total > 0, "demo mode runs the alert rules once");
     let budgets: Vec<Budget> = fx.get("/api/v1/budgets").await;
@@ -233,6 +237,8 @@ async fn requests_without_valid_credentials_or_from_elsewhere_are_refused() {
     assert_eq!((r.status, r.error_code().as_str()), (StatusCode::UNAUTHORIZED, "unauthorized"));
     let r = fx.send(plain("GET", "/api/v1/overview").header(header::COOKIE, "kanjo_session=forged").body(Body::empty()).unwrap()).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let r = fx.send(plain("GET", "/api/v1/cache").body(Body::empty()).unwrap()).await;
+    assert_eq!((r.status, r.error_code().as_str()), (StatusCode::UNAUTHORIZED, "unauthorized"));
     let r = fx.send(plain("GET", "/api/v1/health").body(Body::empty()).unwrap()).await;
     assert_eq!(r.status, StatusCode::OK, "health needs no token");
     let r = fx.send(plain("GET", "/").body(Body::empty()).unwrap()).await;

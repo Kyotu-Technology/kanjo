@@ -9,6 +9,7 @@ import type {
   BurnRate,
   Budget,
   CacheBreaker,
+  CacheReport,
   CacheInsights,
   CacheMiss,
   ConfigChange,
@@ -1021,6 +1022,33 @@ function sessionAnomalies(ds: Dataset): Anomaly[] {
   const loop = [...ds.sessions].reverse().find((s) => s.project === 6 && s.last < now - DAY);
   if (loop) out.push({ kind: 'agent_loop', ts: loop.last, session_id: loop.id, project: projectLabel(ds, loop.project), value: 46, baseline: 30 });
   return out;
+}
+
+export function cacheReport(ds: Dataset): CacheReport {
+  const now = ds.clock();
+  const ratio = (from: number) => {
+    const t = sumUsage(between(ds.records, from, now + 1)).tokens;
+    const den = t.cache_read + t.cache_write_5m + t.cache_write_1h + t.input;
+    return den > 0 ? t.cache_read / den : null;
+  };
+  const group = (kind: CacheReport['expiries'][number]['kind'], prevented_by: string | null) => ({
+    kind,
+    count: 0,
+    sessions: 0,
+    rewritten_tokens: 0,
+    cost_usd_estimate: 0,
+    prevented_by,
+  });
+  return {
+    generated_at: now,
+    window_days: 30,
+    hit_ratio: ratio(now - 30 * DAY),
+    hit_ratio_today: ratio(startOfDay(now)),
+    hit_ratio_7d: ratio(now - 7 * DAY),
+    daily: [],
+    expiries: [group('main_waiting', 'session'), group('agent', 'agents'), group('main_idle', null)],
+    recent_expiries: [],
+  };
 }
 
 export function insights(ds: Dataset): Insights {

@@ -51,6 +51,12 @@ describe('mock limits, insights, alerts and budgets', () => {
     expect(i.anomalies.map((a) => a.kind)).toEqual(expect.arrayContaining(['runaway_session', 'agent_loop']));
   });
 
+  test('the cache report has every expiry kind in order', async () => {
+    const r = await client().cacheReport();
+    expect(r.expiries.map((g) => g.kind)).toEqual(['main_waiting', 'agent', 'main_idle']);
+    expect(r.hit_ratio).toBeCloseTo((await client().insights()).cache.hit_ratio!, 6);
+  });
+
   test('keepalive figures agree with the session events and the request list', async () => {
     const api = client();
     const k = (await api.insights()).cache.keepalive;

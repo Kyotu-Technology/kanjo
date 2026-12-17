@@ -50,6 +50,7 @@ pub fn populate_in(store: &Store, ctx: &Ctx, days: u32, seed: u64) -> Result<()>
         let mut g = Gen::new(tx, ctx, days, seed)?;
         g.history();
         g.today();
+        g.expiring();
         g.write(tx)?;
         kanjo_core::settings::set(tx, DEMO_MARKER, &seed)
     })
@@ -468,6 +469,57 @@ impl Gen<'_> {
         self.session(&first);
         self.session(&active);
         self.session(&parallel);
+    }
+
+    /// A scripted session four days back whose caches expire in each way the cache report tells apart: an agent
+    /// pausing past its 5-minute cache, the main conversation waiting past its 1-hour cache while the agent ran,
+    /// and the main conversation coming back after hours of idling. Uses its own random stream, so the rest of the
+    /// demo stays as it was.
+    fn expiring(&mut self) {
+        let mut rng = Rng(self.rng.0 ^ 0x43_4143_4845);
+        let h = rng.hex(32);
+        let id = format!("{}-{}-4{}-a{}-{}", &h[0..8], &h[8..12], &h[13..16], &h[17..20], &h[20..32]);
+        let start = self.ctx.day_start(self.ctx.now - 4 * DAY_MS) + 13 * HOUR_MS + 7 * MINUTE_MS;
+        let (project, branch) = (2, PROJECTS[2].branches[0]);
+        let agent = (format!("a{}", rng.hex(16)), "general-purpose");
+        let main =
+            |read: i64, write: i64| TokenCounts { input: 12, output: 400, cache_read: read, cache_write_5m: 0, cache_write_1h: write };
+        let side =
+            |read: i64, write: i64| TokenCounts { input: 8, output: 300, cache_read: read, cache_write_5m: write, cache_write_1h: 0 };
+        let steps: [(i64, bool, TokenCounts); 7] = [
+            (0, false, main(0, 38_000)),
+            (40 * SECOND, false, main(38_000, 900)),
+            (60 * SECOND, true, side(0, 12_000)),
+            (75 * SECOND, true, side(12_000, 700)),
+            (9 * MINUTE_MS, true, side(0, 13_100)),
+            (78 * MINUTE_MS, false, main(0, 41_000)),
+            (78 * MINUTE_MS + 3 * HOUR_MS, false, main(0, 42_500)),
+        ];
+        let mut cost = 0.0;
+        let mut st = CacheStats::default();
+        for (offset, sidechain, tokens) in steps {
+            let a = sidechain.then_some((agent.0.as_str(), agent.1));
+            let model = if sidechain { SONNET } else { OPUS };
+            st.requests += 1;
+            st.read += tokens.cache_read;
+            st.write += tokens.cache_write_5m + tokens.cache_write_1h;
+            st.input += tokens.input;
+            cost += self.push(&id, project, start + offset, model, tokens, Vec::new(), "end_turn", a, branch);
+        }
+        let last = start + steps[6].0;
+        self.sessions.push(SessionOut {
+            id,
+            project,
+            title: PROJECTS[2].titles[3].to_string(),
+            model: OPUS,
+            start,
+            last,
+            ctx: 44_000,
+            cost,
+            turns: 4,
+            active: false,
+            cache: st,
+        });
     }
 
     fn uuid(&mut self) -> String {

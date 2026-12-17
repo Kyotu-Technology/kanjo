@@ -201,6 +201,8 @@ export async function handle(ds: Dataset, method: string, path: string, params: 
       return json(v.planFit(ds));
     case 'GET /insights':
       return json(v.insights(ds));
+    case 'GET /cache':
+      return json(v.cacheReport(ds));
     case 'GET /alerts':
       return json(v.alertList(ds, q));
     case 'POST /alerts/ack': {

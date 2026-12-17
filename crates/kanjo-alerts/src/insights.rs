@@ -32,7 +32,7 @@ fn build(conn: &Connection, ctx: &Ctx, settings: &Settings) -> Result<Insights> 
     })
 }
 
-fn label_sql(redact: bool) -> &'static str {
+pub(crate) fn label_sql(redact: bool) -> &'static str {
     if redact {
         "p.alias"
     } else {

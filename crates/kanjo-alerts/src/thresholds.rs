@@ -65,6 +65,18 @@ pub const MAX_BREAKERS: usize = 20;
 /// Number of context warnings listed in the insights.
 pub const MAX_CONTEXT_WARNINGS: usize = 20;
 
+/// Cache report: prompt cache lifetime after a 5-minute cache write.
+pub const CACHE_TTL_5M_MS: i64 = 5 * MINUTE_MS;
+/// Cache report: prompt cache lifetime after a 1-hour cache write.
+pub const CACHE_TTL_1H_MS: i64 = HOUR_MS;
+/// Cache report, an estimate: a request after a gap longer than the cache lifetime counts as an expiry only when it
+/// writes at least this many tokens to the cache...
+pub const EXPIRY_MIN_REWRITE_TOKENS: i64 = 1000;
+/// ...and reads less than this percentage of what it writes.
+pub const EXPIRY_MAX_READ_PCT: i64 = 10;
+/// Number of most recent cache expiries listed in the cache report.
+pub const RECENT_EXPIRIES: usize = 50;
+
 /// Model mix: a main-conversation response with at most this many output tokens counts as short.
 pub const SHORT_RESPONSE_MAX_OUTPUT: i64 = 500;
 /// Model mix: a suggestion is shown only when it saves at least this much over the insights window...
