@@ -57,8 +57,8 @@ pub fn hook_status(paths: &Paths, config: &Config) -> HookStatus {
         session_hooks_installed: st.as_ref().is_some_and(|s| s.session_hooks_installed()),
         last_statusline_at: None,
         service_installed: service::is_installed(),
-        keepalive_installed: false,
-        keepalive_agents_installed: false,
+        keepalive_installed: st.as_ref().is_some_and(|s| s.keepalive),
+        keepalive_agents_installed: st.as_ref().is_some_and(|s| s.keepalive_agents),
     }
 }
 

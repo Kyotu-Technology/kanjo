@@ -343,3 +343,132 @@ fn a_relative_data_directory_is_named_absolutely() {
     let home = home_arg(&paths).unwrap();
     assert!(home.is_absolute() && home.ends_with("relative/kanjo-data"), "{}", home.display());
 }
+
+fn keepalive(e: &Env, session: bool, agents: bool, version: Option<&str>) -> Result<KeepaliveReport> {
+    set_keepalive_with(&e.paths, &KeepaliveRequest { session, agents }, Path::new(EXE), version, None, Shell::Posix, 1_795_645_900_000)
+}
+
+fn keepalive_count(v: &Value, event: &str, arg: &str) -> usize {
+    v["hooks"][event]
+        .as_array()
+        .map(|groups| groups.iter().flat_map(|g| g["hooks"].as_array().unwrap().iter()).filter(|h| is_kanjo_handler(h, arg, None)).count())
+        .unwrap_or(0)
+}
+
+#[test]
+fn keepalive_parts_install_and_remove_on_their_own() {
+    let e = env(Some(FOREIGN_HOOKS));
+    let mut cfg = Config::default();
+    install(&e, &mut cfg, EXE);
+    let with_session_hooks = text(&e);
+
+    let r = keepalive(&e, true, false, Some("2.1.348")).unwrap();
+    assert!(r.changed && r.keepalive && !r.keepalive_agents);
+    let v = json_of(&e);
+    assert_eq!(kanjo_hook_count(&v, "Stop"), 1, "the session hook stays");
+    assert!(v["hooks"]["Stop"].as_array().unwrap().contains(&json!({"hooks": [{
+        "type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive", "asyncRewake": true, "timeout": 3400
+    }]})));
+    assert!(v["hooks"].get("SubagentStart").is_none() && v.get("env").is_none());
+    let st = status(&e.paths, &cfg).unwrap();
+    assert!(st.keepalive && !st.keepalive_agents && st.session_hooks_installed());
+
+    let r = keepalive(&e, true, true, None).unwrap();
+    assert!(r.changed && r.keepalive && r.keepalive_agents, "an installed session part needs no version check");
+    let v = json_of(&e);
+    assert_eq!(
+        v["hooks"]["SubagentStart"],
+        json!([{"matcher": "workflow-subagent", "hooks": [{"type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive-agent"}]}])
+    );
+    assert_eq!(v["env"], json!({"BASH_MAX_TIMEOUT_MS": "240000", "BASH_DEFAULT_TIMEOUT_MS": "240000"}));
+    let keys: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(keys, ["permissions", "hooks", "cleanupPeriodDays", "statusLine", "env"]);
+
+    let before = text(&e);
+    let again = keepalive(&e, true, true, None).unwrap();
+    assert!(!again.changed && again.backup.is_none());
+    assert_eq!(text(&e), before);
+
+    let r = keepalive(&e, false, true, None).unwrap();
+    assert!(r.changed && !r.keepalive && r.keepalive_agents);
+    let v = json_of(&e);
+    assert_eq!(keepalive_count(&v, "Stop", KEEPALIVE_ARG), 0);
+    assert_eq!(kanjo_hook_count(&v, "Stop"), 1);
+    assert_eq!(keepalive_count(&v, "SubagentStart", KEEPALIVE_AGENT_ARG), 1);
+
+    let r = keepalive(&e, false, false, None).unwrap();
+    assert!(r.changed && !r.keepalive && !r.keepalive_agents);
+    assert_eq!(text(&e), with_session_hooks);
+}
+
+#[test]
+fn keepalive_session_part_needs_a_known_recent_claude_code() {
+    let e = env(Some(FOREIGN_HOOKS));
+    for version in [None, Some("2.1.332"), Some("2.1.99"), Some("beta")] {
+        let err = keepalive(&e, true, true, version).unwrap_err();
+        assert!(matches!(err, Error::Invalid(ref m) if m.contains(MIN_CC_KEEPALIVE)), "{version:?}: {err}");
+        assert_eq!(text(&e), FOREIGN_HOOKS, "nothing is written when refused");
+    }
+    assert!(keepalive(&e, true, false, Some("2.1.333")).unwrap().keepalive);
+    assert!(keepalive(&e, true, false, Some("3.0.0 (Claude Code)")).unwrap().keepalive);
+    assert!(keepalive_supported(Some("2.1.348")) && !keepalive_supported(Some("2.1.332")) && !keepalive_supported(None));
+}
+
+#[test]
+fn keepalive_keeps_env_values_the_user_set() {
+    let e = env(Some("{\n  \"env\": {\n    \"BASH_MAX_TIMEOUT_MS\": \"600000\",\n    \"FOO\": \"1\"\n  }\n}\n"));
+    keepalive(&e, false, true, None).unwrap();
+    assert_eq!(json_of(&e)["env"], json!({"BASH_MAX_TIMEOUT_MS": "600000", "FOO": "1", "BASH_DEFAULT_TIMEOUT_MS": "240000"}));
+    keepalive(&e, false, false, None).unwrap();
+    assert_eq!(json_of(&e)["env"], json!({"BASH_MAX_TIMEOUT_MS": "600000", "FOO": "1"}));
+    assert!(json_of(&e).get("hooks").is_none());
+
+    let e = env(Some("{\n  \"env\": {}\n}\n"));
+    keepalive(&e, false, false, None).unwrap();
+    assert_eq!(json_of(&e)["env"], json!({}), "an env object that was empty already stays");
+}
+
+#[test]
+fn keepalive_leaves_foreign_hooks_and_missing_files_alone() {
+    let e = env(None);
+    let r = keepalive(&e, false, false, None).unwrap();
+    assert!(!r.changed && !r.created);
+    assert!(!e.paths.claude_settings().exists());
+
+    let e = env(Some(FOREIGN_HOOKS));
+    keepalive(&e, true, true, Some("2.1.348")).unwrap();
+    let v = json_of(&e);
+    assert_eq!(v["hooks"]["PreToolUse"], json!([{"matcher": "Bash", "hooks": [{"type": "command", "command": "/usr/local/bin/guard"}]}]));
+    assert_eq!(v["hooks"]["Stop"][0], json!({"hooks": [{"type": "command", "command": "notify-send done"}]}));
+    let other = Path::new("/usr/local/bin/kanjo");
+    set_keepalive_with(&e.paths, &KeepaliveRequest { session: true, agents: true }, other, None, None, Shell::Posix, 1_795_645_960_000)
+        .unwrap();
+    let v = json_of(&e);
+    assert_eq!(keepalive_count(&v, "Stop", KEEPALIVE_ARG), 1, "a moved binary replaces its entry");
+    assert_eq!(keepalive_count(&v, "SubagentStart", KEEPALIVE_AGENT_ARG), 1);
+    assert!(text(&e).contains("'/usr/local/bin/kanjo' keepalive\""));
+}
+
+#[test]
+fn session_hook_install_does_not_enable_keepalive_and_uninstall_removes_it() {
+    let e = env(Some(FOREIGN_HOOKS));
+    let mut cfg = Config::default();
+    install(&e, &mut cfg, EXE);
+    let st = status(&e.paths, &cfg).unwrap();
+    assert!(!st.keepalive && !st.keepalive_agents);
+    let v = json_of(&e);
+    assert!(v["hooks"].get("SubagentStart").is_none() && v.get("env").is_none());
+
+    keepalive(&e, true, true, Some("2.1.348")).unwrap();
+    install(&e, &mut cfg, EXE);
+    let st = status(&e.paths, &cfg).unwrap();
+    assert!(st.keepalive && st.keepalive_agents, "reinstalling the session hooks keeps keepalive");
+
+    uninstall(&e, &mut cfg, EXE);
+    assert_eq!(text(&e), FOREIGN_HOOKS);
+
+    let e = env(None);
+    keepalive(&e, true, true, Some("2.1.348")).unwrap();
+    uninstall(&e, &mut cfg, EXE);
+    assert_eq!(text(&e), "{}\n");
+}

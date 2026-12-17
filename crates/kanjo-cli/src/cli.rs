@@ -81,6 +81,12 @@ pub enum Command {
     Statusline,
     /// Used by Claude Code's session hooks (reads JSON on stdin)
     Hook,
+    /// Used by the prompt cache keepalive Stop hook (reads JSON on stdin)
+    #[command(hide = true)]
+    Keepalive,
+    /// Used by the prompt cache keepalive SubagentStart hook (reads JSON on stdin)
+    #[command(hide = true)]
+    KeepaliveAgent,
     /// Cost per day
     Daily(ReportArgs),
     /// Cost per week

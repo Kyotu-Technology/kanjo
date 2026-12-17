@@ -28,6 +28,8 @@ fn main() -> ExitCode {
     match command {
         Some("statusline") => return fast::statusline(home, None, false),
         Some("hook") => return fast::hook(home, None),
+        Some("keepalive") => return fast::keepalive(home, None),
+        Some("keepalive-agent") => return fast::keepalive_agent(home, None),
         _ => {}
     }
     std::panic::set_hook(Box::new(|info| {
@@ -37,6 +39,11 @@ fn main() -> ExitCode {
         );
     }));
     let cli = Cli::parse();
+    match cli.command {
+        Command::Keepalive => return fast::keepalive(cli.home, cli.claude_dir),
+        Command::KeepaliveAgent => return fast::keepalive_agent(cli.home, cli.claude_dir),
+        _ => {}
+    }
     let global = Global {
         home: cli.home.clone(),
         claude_dir: cli.claude_dir.clone(),
@@ -108,6 +115,11 @@ fn run(app: &mut App, command: Command) -> CliResult<()> {
         Command::Token { action: TokenAction::Rotate } => setup::token_rotate(app),
         Command::Service { action } => setup::service(app, &action),
         Command::Uninstall { purge_data, yes, no_service } => setup::uninstall(app, purge_data, yes, no_service),
-        Command::Statusline | Command::Hook | Command::Completions { .. } | Command::Demo { .. } => Ok(()),
+        Command::Statusline
+        | Command::Hook
+        | Command::Keepalive
+        | Command::KeepaliveAgent
+        | Command::Completions { .. }
+        | Command::Demo { .. } => Ok(()),
     }
 }
