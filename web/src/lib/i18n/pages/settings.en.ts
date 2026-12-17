@@ -141,9 +141,10 @@ export default {
     session_help: 'Adds a Stop hook to Claude Code\'s settings.json. While a session waits on a subagent or a workflow, the hook wakes it for one short reply shortly before its 1-hour cache runs out. Each wake uses a little of your quota. Needs Claude Code {version} or newer.',
     agents: 'Workflow agents',
     agents_help: 'Adds a SubagentStart hook that tells workflow agents to wait at most 240 seconds in one call, and sets BASH_MAX_TIMEOUT_MS and BASH_DEFAULT_TIMEOUT_MS to 240000 in settings.json unless you set them yourself. Their 5-minute cache then stays warm.',
-    note: 'Switching a part off removes exactly what it added. Checked on Linux only.',
+    note: 'Switching a part off removes what it added, and a BASH timeout of exactly 240000 even if you set it yourself. Checked on Linux only.',
     demo: 'Changes to Claude Code\'s settings are switched off in demo mode.',
     failed: 'The change was not saved. {message}',
+    too_old: 'The change was not saved: the main session part needs Claude Code {version} or newer, and Kanjo has not seen such a version yet. Update Claude Code, use it once, then try again.',
   },
   retention: {
     title: 'How long data is kept',

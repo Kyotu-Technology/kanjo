@@ -3,6 +3,7 @@
   import { queries } from '../../lib/api/queries';
   import { useQuery } from '../../lib/api/query.svelte';
   import { t } from '../../lib/i18n/index.svelte';
+  import { asApiError } from '../../lib/api/errors';
   import { api, app, cache, describeError } from '../../lib/stores/app.svelte';
   import Card from '../../lib/ui/Card.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -25,7 +26,8 @@
       hooks = await api().setKeepalive(r);
       cache.invalidate(['system']);
     } catch (e) {
-      error = t('settings.keepalive.failed', { message: describeError(e) });
+      const tooOld = part === 'session' && value && !hooks.keepalive_installed && asApiError(e).code === 'invalid';
+      error = tooOld ? t('settings.keepalive.too_old', { version: MIN_CLAUDE_CODE }) : t('settings.keepalive.failed', { message: describeError(e) });
     } finally {
       busy = false;
     }

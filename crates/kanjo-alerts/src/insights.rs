@@ -166,12 +166,13 @@ fn keepalive(conn: &Connection, ctx: &Ctx, from: i64) -> Result<KeepaliveInsight
     }
     let prices = pricing::active(conn)?;
     let mut turn = conn.prepare(
-        "SELECT model, input, output, cache_read, cache_write_5m, cache_write_1h, cost_usd FROM requests
+        "SELECT model, input, output, cache_read, cache_write_5m, cache_write_1h, cost_usd, ts FROM requests
          WHERE session_id = ?1 AND is_sidechain = 0 AND ts > ?2 AND ts <= ?3 ORDER BY ts, id LIMIT 1",
     )?;
     let mut later = conn.prepare(
         "SELECT EXISTS (SELECT 1 FROM requests WHERE session_id = ?1 AND is_sidechain = 0
-           AND ts > (SELECT MAX(ts) FROM requests WHERE session_id = ?1 AND is_sidechain = 0 AND ts <= ?2) + ?3)",
+           AND ts > (SELECT MAX(ts) FROM requests WHERE session_id = ?1 AND is_sidechain = 0 AND ts <= ?2) + ?3
+           AND ts > ?4 AND ts <= ?4 + ?3)",
     )?;
     for (session, ts) in &wakes {
         let row = turn
@@ -183,17 +184,17 @@ fn keepalive(conn: &Connection, ctx: &Ctx, from: i64) -> Result<KeepaliveInsight
                     cache_write_5m: r.get(4)?,
                     cache_write_1h: r.get(5)?,
                 };
-                Ok((r.get::<_, String>(0)?, t, r.get::<_, Option<f64>>(6)?))
+                Ok((r.get::<_, String>(0)?, t, r.get::<_, Option<f64>>(6)?, r.get::<_, i64>(7)?))
             })?
             .next()
             .transpose()?;
-        let Some((model, t, cost)) = row else { continue };
+        let Some((model, t, cost, turn_ts)) = row else { continue };
         if t.cache_read > t.cache_write_5m + t.cache_write_1h {
             k.confirmed += 1;
         }
         k.turn_tokens += t.total();
         k.turn_cost_usd = k.turn_cost_usd.zip(cost).map(|(a, b)| a + b);
-        if later.query_row(params![session, ts, KEEPALIVE_CACHE_TTL_MS], |r| r.get(0))? {
+        if later.query_row(params![session, ts, KEEPALIVE_CACHE_TTL_MS, turn_ts], |r| r.get(0))? {
             k.needed += 1;
             k.saved_tokens_estimate += t.cache_read;
             let rewrite = prices.cost(&model, &TokenCounts { cache_write_1h: t.cache_read, ..Default::default() });

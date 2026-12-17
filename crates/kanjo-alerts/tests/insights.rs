@@ -201,15 +201,22 @@ fn keepalive_counts_confirmed_and_needed_wakes() {
     t.insert(&late_side);
     event(&t, "early", w3, "KeepaliveWake");
 
+    let w4 = NOW - 5 * DAY_MS;
+    t.insert(&cached(p, "resumed", w4 - 55 * MIN, 0, 30_000));
+    let resumed = cached(p, "resumed", w4 + 10_000, 30_000, 100);
+    t.insert(&resumed);
+    t.insert(&cached(p, "resumed", w4 + 20 * HOUR, 0, 30_000));
+    event(&t, "resumed", w4, "KeepaliveWake");
+
     event(&t, "old", NOW - 40 * DAY_MS, "KeepaliveWake");
     event(&t, "needed", w1 + MIN, "KeepaliveAgent");
     event(&t, "early", w3 + MIN, "KeepaliveAgent");
     event(&t, "old", NOW - 40 * DAY_MS, "KeepaliveAgent");
 
     let k = insights(&t.store, &ctx()).unwrap().cache.keepalive;
-    assert_eq!((k.wakes, k.confirmed, k.needed, k.agents_instructed, k.last_wake_at), (3, 2, 1, 2, Some(w3)));
-    assert_eq!(k.turn_tokens, keep.tokens.total() + quick.tokens.total());
-    let cost = prices.cost(MODEL, &keep.tokens).unwrap() + prices.cost(MODEL, &quick.tokens).unwrap();
+    assert_eq!((k.wakes, k.confirmed, k.needed, k.agents_instructed, k.last_wake_at), (4, 3, 1, 2, Some(w3)));
+    assert_eq!(k.turn_tokens, keep.tokens.total() + quick.tokens.total() + resumed.tokens.total());
+    let cost = [&keep, &quick, &resumed].iter().map(|r| prices.cost(MODEL, &r.tokens).unwrap()).sum::<f64>();
     assert!((k.turn_cost_usd.unwrap() - cost).abs() < 1e-12, "{k:?}");
     assert_eq!(k.saved_tokens_estimate, 50_000);
     let saved = prices.cost(MODEL, &TokenCounts { cache_write_1h: 50_000, ..Default::default() }).unwrap()

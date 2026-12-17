@@ -673,7 +673,7 @@ fn keepalive_without_background_agents_exits_at_once() {
     let o = env.run_stdin(&["keepalive"], keepalive_payload("sess-1", shell).as_bytes());
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert!(o.stdout.is_empty() && o.stderr.is_empty());
-    assert!(!std::fs::read_to_string(env.home.join("keepalive/sess-1")).unwrap().is_empty(), "the marker is written every time");
+    assert!(!env.home.join("keepalive/sess-1").exists(), "no waiter, no marker");
     assert!(env.spool_lines().is_empty());
 }
 
@@ -694,6 +694,7 @@ fn keepalive_wakes_the_session_while_agents_run() {
     assert_eq!((lines[0]["session_id"].as_str(), lines[0]["cwd"].as_str()), (Some("sess-2"), Some("/work/app")));
     let spooled = env.spool_lines().iter().map(|l| l.to_string()).collect::<String>();
     assert!(!spooled.contains("secret"), "no conversation text is kept: {spooled}");
+    assert!(!env.home.join("keepalive/sess-2").exists(), "the waiter removes its marker when it wakes");
 }
 
 #[test]
@@ -709,17 +710,28 @@ fn keepalive_stands_down_when_a_later_stop_replaces_the_marker() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let first = std::fs::read_to_string(&marker).unwrap();
+    assert!(!first.is_empty());
     let o = env.run_stdin(&["keepalive"], keepalive_payload("sess-3", "").as_bytes());
     assert_eq!(o.status.code(), Some(0));
-    assert_ne!(std::fs::read_to_string(&marker).unwrap(), first);
+    assert!(!marker.exists(), "a Stop without agents removes the marker");
     let o = child.wait_with_output().unwrap();
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert!(o.stderr.is_empty());
     assert!(wake_lines(&env).is_empty());
 
+    std::fs::write(&marker, "left").unwrap();
     let o = env.run_stdin(&["hook"], br#"{"hook_event_name":"SessionEnd","session_id":"sess-3"}"#);
     assert_eq!(o.status.code(), Some(0));
     assert!(!marker.exists(), "SessionEnd removes the marker");
+
+    let stale = env.home.join("keepalive/crashed");
+    std::fs::write(&stale, "1-1").unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(3 * 3600);
+    std::fs::File::options().write(true).open(&stale).unwrap().set_modified(old).unwrap();
+    std::fs::write(env.home.join("keepalive/recent"), "1-2").unwrap();
+    env.run_stdin(&["keepalive"], keepalive_payload("sess-5", "").as_bytes());
+    assert!(!stale.exists(), "markers older than two hours are pruned");
+    assert!(env.home.join("keepalive/recent").exists());
 }
 
 #[test]
@@ -741,7 +753,7 @@ fn keepalive_ignores_bad_session_ids_and_input() {
     assert!(wake_lines(&env).is_empty());
     let markers: Vec<String> =
         std::fs::read_dir(env.home.join("keepalive")).unwrap().map(|d| d.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(markers, ["s"], "only the valid session id gets a marker, whatever its task list");
+    assert!(markers.is_empty(), "no marker without a valid session id and agents: {markers:?}");
 
     let o = env.run_stdin(&["hook"], br#"{"hook_event_name":"SessionEnd","session_id":"../config.toml"}"#);
     assert_eq!(o.status.code(), Some(0));

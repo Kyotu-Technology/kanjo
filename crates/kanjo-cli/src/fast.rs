@@ -126,6 +126,7 @@ pub fn hook(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
 
 const KEEPALIVE_DELAY_SECS: u64 = 3300;
 const KEEPALIVE_SLEPT_GRACE_SECS: u64 = 120;
+const KEEPALIVE_MARKER_MAX_AGE_SECS: u64 = 2 * 3600;
 const KEEPALIVE_WAKE_TEXT: &str = "Kanjo cache keepalive: background work is still running. Reply with one word and keep waiting.";
 const KEEPALIVE_AGENT_TEXT: &str = "Prompt cache of this agent expires after 5 minutes without an API request, and a REPL or Bash call here blocks until it ends. So one call must never wait longer than 240 s. Give every command that may run long a timeout of 240000 ms: past it the command keeps running in the background and its output goes to a file. Return, then check on it in the next call, again waiting at most 240 s per call. Never run standalone waits or polling loops longer than 240 s in one call.";
 
@@ -149,8 +150,29 @@ fn waits_on_agents(input: &KeepaliveInput) -> bool {
 }
 
 fn keepalive_delay() -> Duration {
-    let secs = std::env::var("KANJO_KEEPALIVE_DELAY_SECS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(KEEPALIVE_DELAY_SECS);
-    Duration::from_secs(secs)
+    #[cfg(debug_assertions)]
+    if let Some(secs) = std::env::var("KANJO_KEEPALIVE_DELAY_SECS").ok().and_then(|v| v.trim().parse().ok()) {
+        return Duration::from_secs(secs);
+    }
+    Duration::from_secs(KEEPALIVE_DELAY_SECS)
+}
+
+/// Removes markers left by waiters that never finished (killed, or their session crashed).
+fn prune_markers(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if age.is_some_and(|a| a > Duration::from_secs(KEEPALIVE_MARKER_MAX_AGE_SECS)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Removes the marker unless a later Stop of the session owns it now.
+fn release_marker(marker: &std::path::Path, token: &str) {
+    if std::fs::read_to_string(marker).ok().as_deref() == Some(token) {
+        let _ = std::fs::remove_file(marker);
+    }
 }
 
 /// Stop hook run with `asyncRewake`: while background agents run, waits until
@@ -167,10 +189,15 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
     if kanjo_core::paths::create_private_dir(&dir).is_err() {
         return ExitCode::SUCCESS;
     }
+    prune_markers(&dir);
     let marker = dir.join(&session_id);
+    if !waits_on_agents(&k) {
+        let _ = std::fs::remove_file(&marker);
+        return ExitCode::SUCCESS;
+    }
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
     let token = format!("{}-{nanos}", std::process::id());
-    if std::fs::write(&marker, &token).is_err() || !waits_on_agents(&k) {
+    if std::fs::write(&marker, &token).is_err() {
         return ExitCode::SUCCESS;
     }
     let delay = keepalive_delay();
@@ -178,7 +205,8 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
     let start = SystemTime::now();
     loop {
         let elapsed = SystemTime::now().duration_since(start).unwrap_or_default();
-        if elapsed > delay + Duration::from_secs(KEEPALIVE_SLEPT_GRACE_SECS) {
+        if elapsed > delay.saturating_add(Duration::from_secs(KEEPALIVE_SLEPT_GRACE_SECS)) {
+            release_marker(&marker, &token);
             return ExitCode::SUCCESS;
         }
         if std::fs::read_to_string(&marker).ok().as_deref() != Some(token.as_str()) {
@@ -189,6 +217,7 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
         }
         std::thread::sleep(poll.min(delay - elapsed));
     }
+    release_marker(&marker, &token);
     let now = kanjo_core::time::now_ms();
     let record = HookRecord { ts: now, event: spool::KEEPALIVE_WAKE.into(), session_id, cwd: text(&k.cwd), ..Default::default() };
     let _ = spool::append(&paths.spool_dir(), now, &SpoolRecord::Hook(record));
