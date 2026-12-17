@@ -3,4 +3,8 @@
 /**
  * Request body of `PUT /api/v1/system/keepalive`: desired state of the prompt cache keepalive hooks.
  */
-export type KeepaliveRequest = { session: boolean, agents: boolean, };
+export type KeepaliveRequest = { session: boolean, agents: boolean, 
+/**
+ * Beta: the `UserPromptSubmit` hook that asks to confirm a prompt sent after the cache expired.
+ */
+cache_guard: boolean, };

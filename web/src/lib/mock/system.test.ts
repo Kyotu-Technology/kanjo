@@ -88,14 +88,14 @@ describe('mock system and settings', () => {
 
   test('keepalive sets the desired state of both parts, is audited and goes with disconnecting', async () => {
     const { api } = client();
-    const off = await api.setKeepalive({ session: false, agents: true });
-    expect(off).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: true, session_hooks_installed: true });
+    const off = await api.setKeepalive({ session: false, agents: true, cache_guard: true });
+    expect(off).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: true, cache_guard_installed: true, session_hooks_installed: true });
     expect((await api.system()).hooks.keepalive_agents_installed).toBe(true);
-    expect((await api.audit()).items[0]).toMatchObject({ action: 'keepalive.set', detail: { session: false, agents: true } });
-    await api.setKeepalive({ session: true, agents: true });
+    expect((await api.audit()).items[0]).toMatchObject({ action: 'keepalive.set', detail: { session: false, agents: true, cache_guard: true } });
+    await api.setKeepalive({ session: true, agents: true, cache_guard: false });
     await api.installHooks({ statusline: true, session_hooks: true, service: false });
     expect((await api.system()).hooks.keepalive_installed).toBe(true);
-    expect(await api.removeHooks()).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: false });
+    expect(await api.removeHooks()).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: false, cache_guard_installed: false });
   });
 
   test('the demo scenario reports demo mode and refuses to change Claude Code settings, as kanjo demo does', async () => {
@@ -107,7 +107,7 @@ describe('mock system and settings', () => {
     expect((await api.settings()).onboarding_done).toBe(false);
     await expect(api.installHooks({ statusline: true, session_hooks: true, service: false })).rejects.toMatchObject({ code: 'disabled', status: 403 });
     await expect(api.removeHooks()).rejects.toMatchObject({ code: 'disabled', status: 403 });
-    await expect(api.setKeepalive({ session: true, agents: false })).rejects.toMatchObject({ code: 'disabled', status: 403 });
+    await expect(api.setKeepalive({ session: true, agents: false, cache_guard: false })).rejects.toMatchObject({ code: 'disabled', status: 403 });
     expect((await client().api.system()).demo).toBe(false);
   });
 });

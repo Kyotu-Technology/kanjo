@@ -4,6 +4,7 @@
 //! else in the workspace builds on the types and the `Store` defined here.
 
 pub mod api;
+pub mod cache_state;
 pub mod config;
 pub mod error;
 pub mod limits;

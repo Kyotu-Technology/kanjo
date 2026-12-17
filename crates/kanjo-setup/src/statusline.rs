@@ -81,12 +81,45 @@ fn push_window(buf: &mut String, segs: &mut Vec<Seg>, label: &str, w: &WindowRec
     segs.push(Seg { start, compact_end, end: buf.len(), prio, color: Some(pct_color(w.used_pct)) });
 }
 
+fn push_tokens(buf: &mut String, tokens: i64) {
+    let _ = if tokens < 1000 { write!(buf, "{tokens}") } else { write!(buf, "{}K", (tokens + 500) / 1000) };
+}
+
+/// The prompt cache countdown `kanjo statusline` prints on its own line:
+/// minutes until the cache expires, rounded up, and the tokens a cold resend
+/// writes, e.g. `cache 12m 123K` (green from 10 minutes left, yellow below),
+/// or `cache expired 80K` in red. `None` when the record has no expiry time.
+pub fn render_cache(rec: &StatuslineRecord, opts: &RenderOptions) -> Option<String> {
+    let cache = rec.cache.as_ref()?;
+    let left = cache.expires_at?.saturating_sub(opts.now);
+    let mut buf = String::with_capacity(32);
+    let color = if left <= 0 || cache.warm == Some(false) {
+        buf.push_str("cache expired");
+        RED
+    } else {
+        buf.push_str("cache ");
+        let mins = left.saturating_add(59_999) / 60_000;
+        push_duration(&mut buf, mins.saturating_mul(60_000));
+        if mins >= 10 {
+            GREEN
+        } else {
+            YELLOW
+        }
+    };
+    if let Some(t) = cache.recache_tokens_if_cold.filter(|t| *t >= 0) {
+        buf.push(' ');
+        push_tokens(&mut buf, t);
+    }
+    Some(if opts.color { format!("{color}{buf}{RESET}") } else { buf })
+}
+
 fn short_model(id: &str) -> &str {
     id.strip_prefix("claude-").unwrap_or(id)
 }
 
 /// One compact line: model, session cost, 5-hour and 7-day usage with the time
-/// to reset, and the prompt cache state. Segments whose data is missing are
+/// to reset, and the prompt cache state unless `render_cache` shows it on its
+/// own line (the record has an expiry time). Segments whose data is missing are
 /// left out; when `opts.columns` is too narrow, reset times and the hit ratio
 /// go first, then whole segments by importance (cache, model, 7-day, cost; the
 /// last remaining segment always stays).
@@ -110,7 +143,7 @@ pub fn render(rec: &StatuslineRecord, opts: &RenderOptions) -> String {
     if let Some(w) = &rec.seven_day {
         push_window(&mut buf, &mut segs, "7d", w, 3, opts.now);
     }
-    if let Some(cache) = &rec.cache {
+    if let Some(cache) = rec.cache.as_ref().filter(|c| c.expires_at.is_none()) {
         let start = buf.len();
         let color = match cache.warm {
             Some(true) => {

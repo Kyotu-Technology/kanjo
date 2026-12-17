@@ -1,6 +1,7 @@
 //! Kanjo's entries in Claude Code's user settings (`statusLine` and the
 //! `SessionStart`, `Stop` and `SessionEnd` hooks), plus the opt-in prompt cache
-//! keepalive (a second `Stop` hook, a `SubagentStart` hook and two `env` keys).
+//! keepalive (a second `Stop` hook, a `SubagentStart` hook and two `env` keys)
+//! and the opt-in cache guard (a `UserPromptSubmit` hook).
 //!
 //! Everything else in settings.json is kept as it was, including key order and
 //! indentation. Changes are written atomically, an existing file is copied to
@@ -26,6 +27,7 @@ pub const DEFAULT_REFRESH_SECS: u64 = 30;
 pub const BACKUP_MARKER: &str = ".kanjo-backup-";
 pub const KEEPALIVE_ARG: &str = "keepalive";
 pub const KEEPALIVE_AGENT_ARG: &str = "keepalive-agent";
+pub const CACHE_GUARD_ARG: &str = "cache-guard";
 /// Oldest Claude Code that stops waking a session after 8 consecutive wakes.
 pub const MIN_CC_KEEPALIVE: &str = "2.1.333";
 /// `timeout` of the keepalive Stop hook, in seconds: longer than its wait.
@@ -64,6 +66,8 @@ pub struct IntegrationStatus {
     pub keepalive: bool,
     /// Kanjo's keepalive SubagentStart hook is present.
     pub keepalive_agents: bool,
+    /// Kanjo's cache guard UserPromptSubmit hook is present.
+    pub cache_guard: bool,
 }
 
 impl IntegrationStatus {
@@ -101,6 +105,7 @@ pub struct KeepaliveReport {
     pub backup: Option<PathBuf>,
     pub keepalive: bool,
     pub keepalive_agents: bool,
+    pub cache_guard: bool,
 }
 
 struct Doc {
@@ -306,6 +311,7 @@ pub fn status(paths: &Paths, config: &Config) -> Result<IntegrationStatus> {
         cleanup_period_days: None,
         keepalive: false,
         keepalive_agents: false,
+        cache_guard: false,
     };
     let doc = match Doc::load(&path) {
         Ok(d) => d,
@@ -326,6 +332,7 @@ pub fn status(paths: &Paths, config: &Config) -> Result<IntegrationStatus> {
     st.cleanup_period_days = doc.root.get("cleanupPeriodDays").and_then(Value::as_i64);
     st.keepalive = handler_present(&doc.root, "Stop", KEEPALIVE_ARG, exe);
     st.keepalive_agents = handler_present(&doc.root, "SubagentStart", KEEPALIVE_AGENT_ARG, exe);
+    st.cache_guard = handler_present(&doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, exe);
     Ok(st)
 }
 
@@ -485,6 +492,7 @@ pub fn uninstall_with(paths: &Paths, config: &mut Config, exe: &Path, now_ms: i6
     }
     remove_handlers(&mut doc.root, "Stop", KEEPALIVE_ARG, Some(exe));
     remove_keepalive_agents(&mut doc.root, Some(exe));
+    remove_handlers(&mut doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, Some(exe));
 
     let (changed, created, backup) = if doc.original.is_some() { doc.save(now_ms)? } else { (false, false, None) };
     if config.statusline.chain_command.is_some() {
@@ -565,8 +573,8 @@ pub fn keepalive_supported(version: Option<&str>) -> bool {
     version.and_then(crate::doctor::parse_version).is_some_and(|v| Some(v) >= min)
 }
 
-/// Sets both parts of the prompt cache keepalive to the state in `req`:
-/// `true` installs a part, `false` removes it. Turning the session part on is
+/// Sets both parts of the prompt cache keepalive and the cache guard to the
+/// state in `req`: `true` installs a part, `false` removes it. Turning the session part on is
 /// refused when `cc_version`, the Claude Code version last seen, is unknown or
 /// older than [`MIN_CC_KEEPALIVE`].
 pub fn set_keepalive(paths: &Paths, req: &KeepaliveRequest, exe: &Path, cc_version: Option<&str>) -> Result<KeepaliveReport> {
@@ -608,6 +616,12 @@ pub fn set_keepalive_with(
     } else {
         remove_keepalive_agents(&mut doc.root, ex);
     }
+    if req.cache_guard {
+        let group = json!({"hooks": [handler(shell, exe, home, CACHE_GUARD_ARG)]});
+        put_group(&mut doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, group, exe)?;
+    } else {
+        remove_handlers(&mut doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, ex);
+    }
 
     let (changed, created, backup) = if doc.original.is_none() && doc.root.is_empty() { (false, false, None) } else { doc.save(now_ms)? };
     Ok(KeepaliveReport {
@@ -617,6 +631,7 @@ pub fn set_keepalive_with(
         backup,
         keepalive: handler_present(&doc.root, "Stop", KEEPALIVE_ARG, ex),
         keepalive_agents: handler_present(&doc.root, "SubagentStart", KEEPALIVE_AGENT_ARG, ex),
+        cache_guard: handler_present(&doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, ex),
     })
 }
 

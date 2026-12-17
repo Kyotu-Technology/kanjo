@@ -1003,13 +1003,17 @@ async fn a_real_installation_imports_installs_hooks_and_shuts_down() {
     let r = fx.call("PUT", "/api/v1/system/keepalive", Some(json!({ "session": true, "agents": true }))).await;
     assert_eq!((r.status, r.error_code().as_str()), (StatusCode::BAD_REQUEST, "invalid"), "no Claude Code version seen yet");
     assert_eq!(std::fs::read_to_string(paths.claude_settings()).unwrap(), before);
-    let r = fx.call("PUT", "/api/v1/system/keepalive", Some(json!({ "session": false, "agents": true }))).await;
+    let r = fx.call("PUT", "/api/v1/system/keepalive", Some(json!({ "session": false, "agents": true, "cache_guard": true }))).await;
     assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
     let hooks: HookStatus = r.json();
-    assert!(!hooks.keepalive_installed && hooks.keepalive_agents_installed);
+    assert!(!hooks.keepalive_installed && hooks.keepalive_agents_installed && hooks.cache_guard_installed);
+    let last: AuditPage = fx.get("/api/v1/audit?limit=1").await;
+    assert_eq!((last.items[0].action.as_str(), &last.items[0].detail["cache_guard"]), ("keepalive.set", &json!(true)));
     let r = fx.call("DELETE", "/api/v1/system/hooks", None).await;
     let hooks: HookStatus = r.json();
-    assert!(!hooks.statusline_installed && !hooks.session_hooks_installed && !hooks.keepalive_agents_installed);
+    assert!(
+        !hooks.statusline_installed && !hooks.session_hooks_installed && !hooks.keepalive_agents_installed && !hooks.cache_guard_installed
+    );
     let actions = fx.audit_actions().await;
     assert!(actions.contains(&"hooks.install".to_string()) && actions.contains(&"hooks.uninstall".to_string()));
     assert_eq!(actions.iter().filter(|a| *a == "keepalive.set").count(), 1, "a refused change is not audited");

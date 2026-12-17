@@ -71,6 +71,10 @@ impl Paths {
     pub fn keepalive_dir(&self) -> PathBuf {
         self.home.join("keepalive")
     }
+    /// Prompt cache state per session, written by the statusline for the cache guard hook.
+    pub fn cache_state_dir(&self) -> PathBuf {
+        self.home.join("cache-state")
+    }
     pub fn log_dir(&self) -> PathBuf {
         self.home.join("logs")
     }

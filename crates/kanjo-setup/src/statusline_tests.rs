@@ -72,6 +72,57 @@ fn fits_narrow_terminals() {
     assert_eq!(colored, "$1.25 | \x1b[32m5h 23%\x1b[0m | \x1b[31m7d 92%\x1b[0m");
 }
 
+fn expiring(left_ms: i64, tokens: Option<i64>) -> StatuslineRecord {
+    let mut rec = full();
+    if let Some(c) = rec.cache.as_mut() {
+        c.expires_at = Some(NOW + left_ms);
+        c.recache_tokens_if_cold = tokens;
+    }
+    rec
+}
+
+#[test]
+fn cache_countdown_while_warm() {
+    let rec = expiring(11 * 60_000 + 30_000, Some(123_456));
+    assert_eq!(render_cache(&rec, &plain(None)).as_deref(), Some("cache 12m 123K"));
+    assert_eq!(render_cache(&rec, &RenderOptions { color: true, ..plain(None) }).as_deref(), Some("\x1b[32mcache 12m 123K\x1b[0m"));
+    assert_eq!(render(&rec, &plain(None)), "Opus | $1.25 | 5h 23% 2h14m | 7d 92% 5d2h", "the countdown line replaces the cache segment");
+    assert_eq!(render_cache(&expiring(65 * 60_000, Some(80_400)), &plain(None)).as_deref(), Some("cache 1h05m 80K"));
+    assert_eq!(render_cache(&expiring(10 * 60_000, None), &plain(None)).as_deref(), Some("cache 10m"));
+    assert_eq!(render_cache(&expiring(60_000, Some(800)), &plain(None)).as_deref(), Some("cache 1m 800"));
+}
+
+#[test]
+fn cache_countdown_near_expiry() {
+    let rec = expiring(4 * 60_000 + 1, Some(80_400));
+    assert_eq!(render_cache(&rec, &plain(None)).as_deref(), Some("cache 5m 80K"));
+    assert_eq!(render_cache(&rec, &RenderOptions { color: true, ..plain(None) }).as_deref(), Some("\x1b[33mcache 5m 80K\x1b[0m"));
+    assert_eq!(render_cache(&expiring(1, None), &plain(None)).as_deref(), Some("cache 1m"));
+}
+
+#[test]
+fn cache_countdown_once_expired() {
+    let rec = expiring(0, Some(80_400));
+    assert_eq!(render_cache(&rec, &plain(None)).as_deref(), Some("cache expired 80K"));
+    assert_eq!(render_cache(&rec, &RenderOptions { color: true, ..plain(None) }).as_deref(), Some("\x1b[31mcache expired 80K\x1b[0m"));
+    assert_eq!(render_cache(&expiring(-3_600_000, None), &plain(None)).as_deref(), Some("cache expired"));
+    let mut cold = expiring(30 * 60_000, Some(80_400));
+    if let Some(c) = cold.cache.as_mut() {
+        c.warm = Some(false);
+    }
+    assert_eq!(render_cache(&cold, &plain(None)).as_deref(), Some("cache expired 80K"));
+    assert_eq!(render_cache(&expiring(i64::MAX - NOW, None), &plain(None)).map(|l| l.starts_with("cache ")), Some(true));
+}
+
+#[test]
+fn no_cache_countdown_without_an_expiry() {
+    let rec = full();
+    assert_eq!(render_cache(&rec, &plain(None)), None);
+    assert!(render(&rec, &plain(None)).ends_with("cache warm 91%"));
+    let none = StatuslineRecord { cache: None, ..full() };
+    assert_eq!(render_cache(&none, &plain(None)), None);
+}
+
 #[test]
 fn render_is_fast() {
     let rec = full();

@@ -332,6 +332,7 @@ fn hook_status(i: &Inner, ctx: &kanjo_core::Ctx) -> Result<HookStatus, ApiErr> {
             service_installed: false,
             keepalive_installed: false,
             keepalive_agents_installed: false,
+            cache_guard_installed: false,
         }
     } else {
         kanjo_setup::hook_status(&i.paths, &i.config())
@@ -459,6 +460,7 @@ async fn set_keepalive(State(s): State<AppState>, caller: Caller, ApiJson(req): 
         let detail = json!({
             "session": req.session,
             "agents": req.agents,
+            "cache_guard": req.cache_guard,
             "changed": report.changed,
             "settings_backup": report.backup.as_ref().and_then(|b| b.file_name()).map(|n| n.to_string_lossy().into_owned()),
         });

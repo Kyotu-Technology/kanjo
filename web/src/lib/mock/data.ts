@@ -449,6 +449,7 @@ export function createDataset(opts: DatasetOptions = {}): Dataset {
     service_installed: connected,
     keepalive_installed: connected,
     keepalive_agents_installed: connected,
+    cache_guard_installed: false,
   };
 
   const weeklyResetsAt = startOfDay(now + 4 * DAY) + 9 * HOUR;
