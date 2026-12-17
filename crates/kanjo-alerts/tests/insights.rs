@@ -149,3 +149,86 @@ fn context_warnings_and_anomalies_over_thirty_days() {
     assert_eq!(runaway.session_id.as_deref(), Some("pricey"));
     assert!((runaway.baseline - 5.0).abs() < 1e-9);
 }
+
+fn event(t: &kanjo_core::testkit::TestStore, session: &str, ts: i64, event: &str) {
+    sql(t, &format!("INSERT INTO session_events (ts, session_id, event) VALUES ({ts}, '{session}', '{event}')"));
+}
+
+fn cached(pid: i64, session: &str, ts: i64, read: i64, write: i64) -> kanjo_core::model::RequestRow {
+    let mut r = row(pid, session, ts, 5, 10);
+    r.tokens.cache_read = read;
+    r.tokens.cache_write_1h = write;
+    r
+}
+
+#[test]
+fn keepalive_is_zero_without_events() {
+    let t = store();
+    t.insert(&row(t.project("shop"), "s1", NOW - DAY_MS, 1000, 10));
+    let k = insights(&t.store, &ctx()).unwrap().cache.keepalive;
+    assert_eq!((k.wakes, k.confirmed, k.needed, k.turn_tokens, k.saved_tokens_estimate, k.agents_instructed), (0, 0, 0, 0, 0, 0));
+    assert_eq!((k.turn_cost_usd, k.saved_usd_estimate, k.last_wake_at), (Some(0.0), Some(0.0), None));
+}
+
+#[test]
+fn keepalive_counts_confirmed_and_needed_wakes() {
+    let t = store();
+    let p = t.project("shop");
+    let prices = kanjo_core::pricing::PriceTable::embedded();
+
+    let w1 = NOW - 2 * DAY_MS;
+    t.insert(&cached(p, "needed", w1 - 55 * MIN, 0, 40_000));
+    let mut side = cached(p, "needed", w1 + 5_000, 0, 9_000);
+    side.is_sidechain = true;
+    t.insert(&side);
+    let keep = cached(p, "needed", w1 + 20_000, 50_000, 100);
+    t.insert(&keep);
+    t.insert(&cached(p, "needed", w1 + 30 * MIN, 50_000, 200));
+    event(&t, "needed", w1, "KeepaliveWake");
+
+    let w2 = NOW - DAY_MS;
+    t.insert(&cached(p, "silent", w2 - 55 * MIN, 0, 30_000));
+    t.insert(&cached(p, "silent", w2 + 6 * MIN, 30_000, 100));
+    event(&t, "silent", w2, "KeepaliveWake");
+
+    let w3 = NOW - 3 * HOUR;
+    t.insert(&cached(p, "early", w3 - 10 * MIN, 0, 20_000));
+    let quick = cached(p, "early", w3 + 10_000, 20_000, 50);
+    t.insert(&quick);
+    t.insert(&cached(p, "early", w3 + 20 * MIN, 20_000, 50));
+    let mut late_side = cached(p, "early", w3 + 55 * MIN, 0, 5_000);
+    late_side.is_sidechain = true;
+    t.insert(&late_side);
+    event(&t, "early", w3, "KeepaliveWake");
+
+    event(&t, "old", NOW - 40 * DAY_MS, "KeepaliveWake");
+    event(&t, "needed", w1 + MIN, "KeepaliveAgent");
+    event(&t, "early", w3 + MIN, "KeepaliveAgent");
+    event(&t, "old", NOW - 40 * DAY_MS, "KeepaliveAgent");
+
+    let k = insights(&t.store, &ctx()).unwrap().cache.keepalive;
+    assert_eq!((k.wakes, k.confirmed, k.needed, k.agents_instructed, k.last_wake_at), (3, 2, 1, 2, Some(w3)));
+    assert_eq!(k.turn_tokens, keep.tokens.total() + quick.tokens.total());
+    let cost = prices.cost(MODEL, &keep.tokens).unwrap() + prices.cost(MODEL, &quick.tokens).unwrap();
+    assert!((k.turn_cost_usd.unwrap() - cost).abs() < 1e-12, "{k:?}");
+    assert_eq!(k.saved_tokens_estimate, 50_000);
+    let saved = prices.cost(MODEL, &TokenCounts { cache_write_1h: 50_000, ..Default::default() }).unwrap()
+        - prices.cost(MODEL, &TokenCounts { cache_read: 50_000, ..Default::default() }).unwrap();
+    assert!(saved > 0.0 && (k.saved_usd_estimate.unwrap() - saved).abs() < 1e-12, "{k:?}");
+}
+
+#[test]
+fn keepalive_of_an_unpriced_model_has_no_cost() {
+    let t = store();
+    let p = t.project("shop");
+    let w = NOW - DAY_MS;
+    for (ts, read, write) in [(w - 55 * MIN, 0, 40_000), (w + 20_000, 40_000, 100), (w + 30 * MIN, 40_000, 100)] {
+        let mut r = cached(p, "s1", ts, read, write);
+        r.model = "claude-unknown-9".into();
+        t.insert(&r);
+    }
+    event(&t, "s1", w, "KeepaliveWake");
+    let k = insights(&t.store, &ctx()).unwrap().cache.keepalive;
+    assert_eq!((k.wakes, k.confirmed, k.needed, k.saved_tokens_estimate), (1, 1, 1, 40_000));
+    assert_eq!((k.turn_cost_usd, k.saved_usd_estimate), (None, None));
+}
