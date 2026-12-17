@@ -87,6 +87,9 @@ pub enum Command {
     /// Used by the prompt cache keepalive SubagentStart hook (reads JSON on stdin)
     #[command(hide = true)]
     KeepaliveAgent,
+    /// Used by the cache guard UserPromptSubmit hook (reads JSON on stdin)
+    #[command(hide = true)]
+    CacheGuard,
     /// Cost per day
     Daily(ReportArgs),
     /// Cost per week

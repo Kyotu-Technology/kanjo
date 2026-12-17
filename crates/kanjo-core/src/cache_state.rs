@@ -1,0 +1,175 @@
+//! Per-session prompt cache state that `kanjo statusline` leaves for the
+//! cache guard hook, one small JSON file per session in
+//! `Paths::cache_state_dir`. Holds figures only, never prompt text.
+
+use crate::paths::{create_private_dir, write_private_atomic};
+use crate::statusline::StatuslineRecord;
+use crate::Result;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+/// Files in the directory older than this are removed by `prune`.
+pub const MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// What the statusline last saw of a session's prompt cache.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheState {
+    /// Epoch milliseconds when the cache expires.
+    pub expires_at: i64,
+    /// Tokens written again if the cache is cold; `None` when unknown (right after compaction).
+    pub recache_tokens_if_cold: Option<i64>,
+    /// `"1h"` or `"5m"` as Claude Code reports it.
+    pub ttl: Option<String>,
+    pub model_id: Option<String>,
+}
+
+impl CacheState {
+    /// The state of `record`, or `None` when it has no cache expiry time.
+    pub fn from_record(record: &StatuslineRecord) -> Option<CacheState> {
+        let cache = record.cache.as_ref()?;
+        Some(CacheState {
+            expires_at: cache.expires_at?,
+            recache_tokens_if_cold: cache.recache_tokens_if_cold,
+            ttl: cache.ttl.clone(),
+            model_id: record.model_id.clone(),
+        })
+    }
+}
+
+/// A session id Claude Code hands to hooks: 1 to 128 ASCII letters, digits, `_` or `-`,
+/// so it is safe as a file name.
+pub fn valid_session_id(id: &str) -> bool {
+    (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// The state file of `session_id` in `dir`; `None` for an invalid session id.
+pub fn state_file(dir: &Path, session_id: &str) -> Option<PathBuf> {
+    valid_session_id(session_id).then(|| dir.join(format!("{session_id}.json")))
+}
+
+/// The cache guard's confirmation marker of `session_id` in `dir`; `None` for an invalid session id.
+pub fn confirm_file(dir: &Path, session_id: &str) -> Option<PathBuf> {
+    valid_session_id(session_id).then(|| dir.join(format!("{session_id}.confirm")))
+}
+
+/// The stored state of `session_id`; `None` when missing, unreadable or invalid.
+pub fn read(dir: &Path, session_id: &str) -> Option<CacheState> {
+    let bytes = std::fs::read(state_file(dir, session_id)?).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Stores `state` for `session_id` unless the file already holds it. Returns
+/// whether the file was written. Creating a new file also prunes files older
+/// than `MAX_AGE_MS` at `now` (epoch milliseconds).
+pub fn write(dir: &Path, session_id: &str, state: &CacheState, now: i64) -> Result<bool> {
+    let Some(path) = state_file(dir, session_id) else {
+        return Err(crate::Error::Invalid(format!("invalid session id {session_id:?}")));
+    };
+    let existed = path.exists();
+    if existed && read(dir, session_id).as_ref() == Some(state) {
+        return Ok(false);
+    }
+    create_private_dir(dir)?;
+    write_private_atomic(&path, &serde_json::to_vec(state)?)?;
+    if !existed {
+        prune(dir, now);
+    }
+    Ok(true)
+}
+
+/// Removes files in `dir` last modified more than `MAX_AGE_MS` before `now`.
+/// Returns how many were removed; errors are skipped.
+pub fn prune(dir: &Path, now: i64) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| modified_ms(e).is_some_and(|m| now - m > MAX_AGE_MS))
+        .filter(|e| std::fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
+fn modified_ms(entry: &std::fs::DirEntry) -> Option<i64> {
+    let since = entry.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_millis()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::statusline::CacheRecord;
+
+    fn state(expires_at: i64) -> CacheState {
+        CacheState { expires_at, recache_tokens_if_cold: Some(80_000), ttl: Some("1h".into()), model_id: Some("claude-test-1".into()) }
+    }
+
+    #[test]
+    fn session_ids_that_are_not_plain_names_are_refused() {
+        assert!(valid_session_id("abc-DEF_123"));
+        for bad in ["", "../x", "a/b", "a.b", "a b", &"x".repeat(129)] {
+            assert!(!valid_session_id(bad), "{bad:?}");
+            assert!(state_file(Path::new("/d"), bad).is_none());
+        }
+        assert_eq!(state_file(Path::new("/d"), "s1"), Some(PathBuf::from("/d/s1.json")));
+        assert_eq!(confirm_file(Path::new("/d"), "s1"), Some(PathBuf::from("/d/s1.confirm")));
+    }
+
+    #[test]
+    fn writes_only_when_missing_or_changed_and_reads_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("cache-state");
+        let now = 1_795_645_900_000;
+        assert_eq!(read(&dir, "s1"), None);
+        assert!(write(&dir, "s1", &state(10), now).unwrap());
+        assert_eq!(read(&dir, "s1"), Some(state(10)));
+        assert!(!write(&dir, "s1", &state(10), now).unwrap());
+        let cold = CacheState { recache_tokens_if_cold: None, ..state(20) };
+        assert!(write(&dir, "s1", &cold, now).unwrap());
+        assert_eq!(read(&dir, "s1"), Some(cold));
+        assert!(write(&dir, "s1", &state(1), now).is_ok());
+        assert!(write(&dir, "../s1", &state(1), now).is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_reads_as_none_and_is_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("s1.json"), b"{\"ttl\":\"1h\"}").unwrap();
+        assert_eq!(read(tmp.path(), "s1"), None);
+        assert!(write(tmp.path(), "s1", &state(5), 0).unwrap());
+        assert_eq!(read(tmp.path(), "s1"), Some(state(5)));
+    }
+
+    #[test]
+    fn prune_removes_only_old_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let now = crate::time::now_ms();
+        write(tmp.path(), "s1", &state(5), now).unwrap();
+        std::fs::write(tmp.path().join("s1.confirm"), b"{}").unwrap();
+        assert_eq!(prune(tmp.path(), now), 0);
+        assert_eq!(prune(tmp.path(), now + MAX_AGE_MS + 60_000), 2);
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+        assert_eq!(prune(&tmp.path().join("missing"), now), 0);
+    }
+
+    #[test]
+    fn from_record_needs_an_expiry_and_keeps_an_unknown_token_figure_unknown() {
+        let mut r = StatuslineRecord { model_id: Some("claude-test-1".into()), ..Default::default() };
+        assert_eq!(CacheState::from_record(&r), None);
+        r.cache = Some(CacheRecord { ttl: Some("5m".into()), ..Default::default() });
+        assert_eq!(CacheState::from_record(&r), None);
+        r.cache = Some(CacheRecord { ttl: Some("5m".into()), expires_at: Some(42), recache_tokens_if_cold: None, ..Default::default() });
+        let s = CacheState::from_record(&r).unwrap();
+        assert_eq!(
+            s,
+            CacheState { expires_at: 42, recache_tokens_if_cold: None, ttl: Some("5m".into()), model_id: Some("claude-test-1".into()) }
+        );
+        assert!(serde_json::to_string(&s).unwrap().contains("\"recache_tokens_if_cold\":null"));
+    }
+}

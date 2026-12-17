@@ -4,4 +4,8 @@ export type HookStatus = { statusline_installed: boolean,
 /**
  * The user's own statusLine command that Kanjo forwards to, if any.
  */
-statusline_chain: string | null, session_hooks_installed: boolean, last_statusline_at: number | null, service_installed: boolean, keepalive_installed: boolean, keepalive_agents_installed: boolean, };
+statusline_chain: string | null, session_hooks_installed: boolean, last_statusline_at: number | null, service_installed: boolean, keepalive_installed: boolean, keepalive_agents_installed: boolean, 
+/**
+ * Kanjo's cache guard (`UserPromptSubmit` hook asking to confirm a prompt that would rebuild an expired cache) is installed.
+ */
+cache_guard_installed: boolean, };

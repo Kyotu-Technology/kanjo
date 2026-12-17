@@ -19,7 +19,12 @@
 
   async function set(part: keyof KeepaliveRequest, value: boolean) {
     if (!hooks || busy) return;
-    const r: KeepaliveRequest = { session: hooks.keepalive_installed, agents: hooks.keepalive_agents_installed, [part]: value };
+    const r: KeepaliveRequest = {
+      session: hooks.keepalive_installed,
+      agents: hooks.keepalive_agents_installed,
+      cache_guard: hooks.cache_guard_installed,
+      [part]: value,
+    };
     busy = true;
     error = null;
     try {
@@ -50,6 +55,12 @@
         bind:checked={() => h.keepalive_agents_installed, (v) => set('agents', v)}
         label={t('settings.keepalive.agents')}
         description={t('settings.keepalive.agents_help')}
+        disabled={demo || busy}
+      />
+      <Switch
+        bind:checked={() => h.cache_guard_installed, (v) => set('cache_guard', v)}
+        label={t('settings.keepalive.guard')}
+        description={t('settings.keepalive.guard_help')}
         disabled={demo || busy}
       />
     </div>

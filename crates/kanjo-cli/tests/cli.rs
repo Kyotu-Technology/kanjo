@@ -255,6 +255,141 @@ fn statusline_passes_the_chained_output_through() {
 }
 
 #[test]
+fn statusline_prints_the_cache_countdown_and_leaves_the_cache_state() {
+    let env = Env::new();
+    let state_file = env.home.join("cache-state").join("sess-1.json");
+    let out = ok(&env.run_stdin(&["statusline"], PAYLOAD.as_bytes()));
+    assert_eq!(out.lines().count(), 1, "no countdown without prompt_cache: {out}");
+    assert!(!state_file.exists());
+
+    let mut payload: Value = serde_json::from_str(PAYLOAD).unwrap();
+    payload["prompt_cache"] =
+        serde_json::json!({"warm": true, "ttl": "1h", "expires_at": 1738429200, "hit_ratio": 0.9, "recache_tokens_if_cold": 80400});
+    let out = ok(&env.run_stdin(&["statusline"], payload.to_string().as_bytes()));
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    assert!(lines[0].contains("Opus") && !lines[0].contains("cache"), "{out}");
+    assert_eq!(lines[1], "cache expired 80K");
+    let state: Value = serde_json::from_slice(&std::fs::read(&state_file).unwrap()).unwrap();
+    assert_eq!(
+        state,
+        serde_json::json!({"expires_at": 1738429200000i64, "recache_tokens_if_cold": 80400, "ttl": "1h", "model_id": "claude-opus-5-5"})
+    );
+
+    payload["prompt_cache"]["expires_at"] = 4102444800i64.into();
+    payload["prompt_cache"]["recache_tokens_if_cold"] = Value::Null;
+    #[cfg(unix)]
+    env.write_config("[statusline]\nshow_segment = false\nchain_command = \"cat > /dev/null; echo chained-line\"\n");
+    let out = ok(&env.run_stdin(&["statusline"], payload.to_string().as_bytes()));
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    #[cfg(unix)]
+    assert_eq!(lines[0], "chained-line");
+    assert!(lines[1].starts_with("cache ") && !lines[1].contains("expired") && !lines[1].ends_with('K'), "{out}");
+    let state: Value = serde_json::from_slice(&std::fs::read(&state_file).unwrap()).unwrap();
+    assert_eq!(state["expires_at"], 4102444800000i64);
+    assert!(state["recache_tokens_if_cold"].is_null(), "{state}");
+    assert!(!std::fs::read_to_string(&state_file).unwrap().contains("refactor"));
+}
+
+#[test]
+fn cache_guard_asks_once_per_expiry_before_a_prompt_rebuilds_the_cache() {
+    let env = Env::new();
+    let guard = |sid: &str, lang: &str| {
+        let input = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": "hello", "cwd": "/work/app"});
+        let mut child = env.cmd(&["cache-guard"]).env("LANG", lang).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
+        let o = child.wait_with_output().unwrap();
+        assert!(o.status.success());
+        let out = text(&o.stdout);
+        (!out.trim().is_empty()).then(|| serde_json::from_str::<Value>(&out).unwrap())
+    };
+    let seed = |sid: &str, model: &str, expires_at: i64, tokens: Value| {
+        let mut payload: Value = serde_json::from_str(PAYLOAD).unwrap();
+        payload["session_id"] = sid.into();
+        payload["model"]["id"] = model.into();
+        payload["prompt_cache"] =
+            serde_json::json!({"warm": false, "ttl": "1h", "expires_at": expires_at, "recache_tokens_if_cold": tokens});
+        ok(&env.run_stdin(&["statusline"], payload.to_string().as_bytes()));
+    };
+    assert_eq!(guard("sess-1", "en_US.UTF-8"), None, "no state, no block");
+
+    seed("sess-1", "claude-opus-5-5", 1738429200, 123_456.into());
+    let block = guard("sess-1", "en_US.UTF-8").expect("an expired cache asks first");
+    assert_eq!(block["decision"], "block");
+    assert_eq!(block.as_object().unwrap().len(), 2, "the original prompt stays visible: {block}");
+    let reason = block["reason"].as_str().unwrap();
+    assert!(reason.contains("expired") && reason.contains("123,456 tokens") && reason.contains("(about $"), "{reason}");
+    assert!(reason.ends_with("Send it again within 2 minutes to confirm."), "{reason}");
+    assert_eq!(guard("sess-1", "en_US.UTF-8"), None, "the resend confirms");
+    assert_eq!(guard("sess-1", "en_US.UTF-8"), None, "a confirmed expiry stays confirmed");
+
+    seed("sess-3", "claude-opus-5-5", 1738429200, 123_456.into());
+    let input = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "sess-3"});
+    let mut child =
+        env.cmd(&["cache-guard"]).env("CLAUDE_CODE_SESSION_ATTENDED", "0").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
+    assert_eq!(text(&child.wait_with_output().unwrap().stdout).trim(), "", "a run nobody attends is never held");
+
+    let marker = env.home.join("cache-state").join("sess-1.confirm");
+    let stale = serde_json::json!({"expires_at": 1738429200000i64, "blocked_at": 1738429200000i64, "confirmed": false});
+    std::fs::write(&marker, stale.to_string()).unwrap();
+    assert!(guard("sess-1", "en_US.UTF-8").is_some(), "a block older than two minutes needs a new confirmation");
+    assert_eq!(guard("sess-1", "en_US.UTF-8"), None);
+
+    seed("sess-1", "claude-opus-5-5", 1738432800, 123_456.into());
+    assert!(guard("sess-1", "en_US.UTF-8").is_some(), "a later expiry asks again");
+
+    seed("sess-2", "claude-unknown-9", 1738429200, 52_002.into());
+    let reason = guard("sess-2", "pl_PL.UTF-8").unwrap()["reason"].as_str().unwrap().to_string();
+    assert!(reason.contains("52\u{a0}002 tokeny") && reason.contains("2 minut") && !reason.contains('$'), "unpriced, Polish: {reason}");
+
+    seed("sess-3", "claude-opus-5-5", 1738429200, Value::Null);
+    seed("sess-4", "claude-opus-5-5", 1738429200, 49_999.into());
+    seed("sess-5", "claude-opus-5-5", 4102444800, 123_456.into());
+    for sid in ["sess-3", "sess-4", "sess-5", "../sess-1", "sess-6"] {
+        assert_eq!(guard(sid, "en_US.UTF-8"), None, "{sid}");
+    }
+    for input in [&b"not json"[..], br#"{"hook_event_name":"Stop","session_id":"sess-1"}"#] {
+        let o = env.run_stdin(&["cache-guard"], input);
+        assert!(o.status.success() && o.stdout.is_empty());
+    }
+}
+
+fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            files_under(&p, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+#[test]
+fn cache_guard_never_writes_the_prompt_text() {
+    let env = Env::new();
+    let secret = "SENTINEL-prompt-text-4f7e";
+    let mut payload: Value = serde_json::from_str(PAYLOAD).unwrap();
+    payload["prompt_cache"] = serde_json::json!({"ttl": "5m", "expires_at": 1738429200, "recache_tokens_if_cold": 90_000});
+    ok(&env.run_stdin(&["statusline"], payload.to_string().as_bytes()));
+    let input = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "sess-1", "prompt": format!("fix {secret}")});
+    let outputs: Vec<Output> = (0..3).map(|_| env.run_stdin(&["cache-guard"], input.to_string().as_bytes())).collect();
+    assert!(!outputs[0].stdout.is_empty() && outputs[1].stdout.is_empty(), "blocked, then confirmed");
+    for o in &outputs {
+        assert!(!text(&o.stdout).contains(secret) && !text(&o.stderr).contains(secret));
+    }
+    let mut files = Vec::new();
+    files_under(&env.root, &mut files);
+    assert!(files.iter().any(|f| f.ends_with("sess-1.confirm")));
+    for f in files {
+        let bytes = std::fs::read(&f).unwrap();
+        assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()), "{} holds the prompt", f.display());
+    }
+}
+
+#[test]
 fn hook_appends_a_marker_and_prints_nothing() {
     let env = Env::new();
     let payload = br#"{"hook_event_name":"SessionStart","session_id":"s-9","cwd":"/work/app","source":"startup","model":"claude-opus-5-5","transcript_path":"/x.jsonl"}"#;

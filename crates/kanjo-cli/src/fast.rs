@@ -1,14 +1,19 @@
 //! The commands Claude Code runs itself: `kanjo statusline` on every status
-//! update, `kanjo hook` on session events and the keepalive hooks. They must
-//! never fail: no database, no async runtime, no language lookup, exit 0
+//! update, `kanjo hook` on session events, the keepalive hooks and the cache
+//! guard. They must never fail: no database, no async runtime, no stored
+//! language setting (the cache guard follows the locale), exit 0
 //! (only `kanjo keepalive` exits 2, on purpose, to wake the session).
 
+use crate::i18n::Lang;
+use kanjo_core::cache_state::{self, valid_session_id, CacheState};
 use kanjo_core::config::Config;
+use kanjo_core::model::TokenCounts;
 use kanjo_core::paths::Paths;
+use kanjo_core::pricing::PriceTable;
 use kanjo_core::spool::{self, HookRecord, SpoolRecord};
 use kanjo_core::statusline::{StatuslineInput, StatuslineRecord};
-use kanjo_setup::statusline::{render, run_chain, RenderOptions};
-use serde::Deserialize;
+use kanjo_setup::statusline::{render, render_cache, run_chain, RenderOptions};
+use serde::{Deserialize, Serialize};
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -52,6 +57,9 @@ pub fn statusline(home: Option<PathBuf>, claude_dir: Option<PathBuf>, no_color: 
             spooled.session_name = None;
         }
         let _ = spool::append(&paths.spool_dir(), now, &SpoolRecord::Statusline(spooled));
+        if let Some(state) = CacheState::from_record(r) {
+            let _ = cache_state::write(&paths.cache_state_dir(), &r.session_id, &state, now);
+        }
     }
     let mut opts = RenderOptions::from_env(now);
     if no_color {
@@ -68,8 +76,15 @@ pub fn statusline(home: Option<PathBuf>, claude_dir: Option<PathBuf>, no_color: 
         None => own(),
     };
     let line = if line.trim().is_empty() { FALLBACK.to_string() } else { line };
+    let cache_line = match &record {
+        Some(SpoolRecord::Statusline(r)) => render_cache(r, &opts),
+        _ => None,
+    };
     let mut stdout = std::io::stdout().lock();
     let _ = writeln!(stdout, "{line}");
+    if let Some(cache_line) = cache_line {
+        let _ = writeln!(stdout, "{cache_line}");
+    }
     let _ = stdout.flush();
     ExitCode::SUCCESS
 }
@@ -138,10 +153,6 @@ struct KeepaliveInput {
     cwd: Option<serde_json::Value>,
     agent_type: Option<serde_json::Value>,
     background_tasks: Option<serde_json::Value>,
-}
-
-fn valid_session_id(id: &str) -> bool {
-    (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 fn waits_on_agents(input: &KeepaliveInput) -> bool {
@@ -243,6 +254,95 @@ pub fn keepalive_agent(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> Ex
         let _ = spool::append(&paths.spool_dir(), now, &SpoolRecord::Hook(record));
     }
     let out = serde_json::json!({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": KEEPALIVE_AGENT_TEXT}});
+    let mut stdout = std::io::stdout().lock();
+    let _ = writeln!(stdout, "{out}");
+    let _ = stdout.flush();
+    ExitCode::SUCCESS
+}
+
+const GUARD_MIN_TOKENS: i64 = 50_000;
+const GUARD_CONFIRM_MS: i64 = 120_000;
+
+/// The only fields of a UserPromptSubmit payload Kanjo reads; the prompt text is skipped unread.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GuardInput {
+    hook_event_name: Option<serde_json::Value>,
+    session_id: Option<serde_json::Value>,
+}
+
+/// The cache expiry a prompt was blocked for, when, and whether a resend confirmed it.
+#[derive(Serialize, Deserialize)]
+struct GuardMarker {
+    expires_at: i64,
+    blocked_at: i64,
+    confirmed: bool,
+}
+
+fn write_marker(dir: &std::path::Path, path: &std::path::Path, marker: &GuardMarker) -> bool {
+    let Ok(bytes) = serde_json::to_vec(marker) else { return false };
+    kanjo_core::paths::create_private_dir(dir).is_ok() && kanjo_core::paths::write_private_atomic(path, &bytes).is_ok()
+}
+
+fn guard_reason(lang: Lang, state: &CacheState, tokens: i64, now: i64) -> String {
+    let ago = crate::fmt::duration(lang, now - state.expires_at);
+    let n = crate::fmt::int(lang, tokens);
+    let written = match state.ttl.as_deref() {
+        Some("1h") => Some(TokenCounts { cache_write_1h: tokens, ..Default::default() }),
+        Some("5m") => Some(TokenCounts { cache_write_5m: tokens, ..Default::default() }),
+        _ => None,
+    };
+    let cost =
+        state.model_id.as_deref().zip(written).and_then(|(m, w)| PriceTable::embedded().cost(m, &w)).map(|c| crate::fmt::money(lang, c));
+    let cost = cost.map(|c| tr!(lang, " (about {c})", " (około {c})")).unwrap_or_default();
+    let word = match lang {
+        Lang::En => "tokens",
+        Lang::Pl => crate::i18n::pl_plural(tokens, "token", "tokeny", "tokenów"),
+    };
+    tr!(
+        lang,
+        "Kanjo: the prompt cache of this session expired {ago} ago, so this prompt writes {n} {word} to the cache again{cost}. Send it again within 2 minutes to confirm.",
+        "Kanjo: cache promptów tej sesji wygasł {ago} temu, więc ten prompt zapisze w cache ponownie {n} {word}{cost}. Wyślij go ponownie w ciągu 2 minut, aby potwierdzić."
+    )
+}
+
+/// UserPromptSubmit hook (beta): blocks a prompt that would rebuild an expired
+/// prompt cache of at least `GUARD_MIN_TOKENS` tokens, once per expiry. The
+/// same prompt sent again within `GUARD_CONFIRM_MS` passes and confirms the
+/// expiry. Reads the state `kanjo statusline` left; never reads the prompt.
+pub fn cache_guard(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
+    std::panic::set_hook(Box::new(|_| std::process::exit(0)));
+    let Ok(g) = serde_json::from_slice::<GuardInput>(&read_stdin()) else { return ExitCode::SUCCESS };
+    if text(&g.hook_event_name).is_some_and(|e| e != "UserPromptSubmit") {
+        return ExitCode::SUCCESS;
+    }
+    // Claude Code sets 0 for `claude -p` and SDK runs, where nobody is there to send the prompt again.
+    if std::env::var("CLAUDE_CODE_SESSION_ATTENDED").is_ok_and(|v| v.trim() == "0") {
+        return ExitCode::SUCCESS;
+    }
+    let (Some(session_id), Ok(paths)) = (text(&g.session_id), Paths::resolve(home, claude_dir)) else { return ExitCode::SUCCESS };
+    let dir = paths.cache_state_dir();
+    let (Some(state), Some(path)) = (cache_state::read(&dir, &session_id), cache_state::confirm_file(&dir, &session_id)) else {
+        return ExitCode::SUCCESS;
+    };
+    let now = kanjo_core::time::now_ms();
+    let Some(tokens) = state.recache_tokens_if_cold.filter(|t| *t >= GUARD_MIN_TOKENS) else { return ExitCode::SUCCESS };
+    if state.expires_at > now {
+        return ExitCode::SUCCESS;
+    }
+    let previous = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<GuardMarker>(&b).ok());
+    match previous.filter(|m| m.expires_at == state.expires_at) {
+        Some(m) if m.confirmed => return ExitCode::SUCCESS,
+        Some(m) if (0..=GUARD_CONFIRM_MS).contains(&(now - m.blocked_at)) => {
+            write_marker(&dir, &path, &GuardMarker { confirmed: true, ..m });
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
+    if !write_marker(&dir, &path, &GuardMarker { expires_at: state.expires_at, blocked_at: now, confirmed: false }) {
+        return ExitCode::SUCCESS;
+    }
+    let out = serde_json::json!({"decision": "block", "reason": guard_reason(Lang::from_env(), &state, tokens, now)});
     let mut stdout = std::io::stdout().lock();
     let _ = writeln!(stdout, "{out}");
     let _ = stdout.flush();

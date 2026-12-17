@@ -59,6 +59,7 @@ pub fn hook_status(paths: &Paths, config: &Config) -> HookStatus {
         service_installed: service::is_installed(),
         keepalive_installed: st.as_ref().is_some_and(|s| s.keepalive),
         keepalive_agents_installed: st.as_ref().is_some_and(|s| s.keepalive_agents),
+        cache_guard_installed: st.as_ref().is_some_and(|s| s.cache_guard),
     }
 }
 

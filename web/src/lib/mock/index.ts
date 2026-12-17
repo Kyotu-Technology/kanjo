@@ -261,14 +261,14 @@ export async function handle(ds: Dataset, method: string, path: string, params: 
     }
     case 'DELETE /system/hooks':
       if (ds.scenario === 'demo') throw new HttpError(403, 'disabled', 'the hook installer is disabled in demo mode');
-      ds.hooks = { ...ds.hooks, statusline_installed: false, session_hooks_installed: false, keepalive_installed: false, keepalive_agents_installed: false };
+      ds.hooks = { ...ds.hooks, statusline_installed: false, session_hooks_installed: false, keepalive_installed: false, keepalive_agents_installed: false, cache_guard_installed: false };
       auditEntry(ds, 'hooks.uninstall', 'settings.json');
       return json(ds.hooks);
     case 'PUT /system/keepalive': {
       if (ds.scenario === 'demo') throw new HttpError(403, 'disabled', 'the hook installer is disabled in demo mode');
       const r = await readBody<KeepaliveRequest>(init);
-      ds.hooks = { ...ds.hooks, keepalive_installed: r.session, keepalive_agents_installed: r.agents };
-      auditEntry(ds, 'keepalive.set', 'settings.json', { session: r.session, agents: r.agents });
+      ds.hooks = { ...ds.hooks, keepalive_installed: r.session, keepalive_agents_installed: r.agents, cache_guard_installed: r.cache_guard };
+      auditEntry(ds, 'keepalive.set', 'settings.json', { session: r.session, agents: r.agents, cache_guard: r.cache_guard });
       return json(ds.hooks);
     }
     case 'GET /system/backups':

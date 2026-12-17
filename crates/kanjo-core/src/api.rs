@@ -848,6 +848,8 @@ dto! {
         pub service_installed: bool,
         pub keepalive_installed: bool,
         pub keepalive_agents_installed: bool,
+        /// Kanjo's cache guard (`UserPromptSubmit` hook asking to confirm a prompt that would rebuild an expired cache) is installed.
+        pub cache_guard_installed: bool,
     }
 
     pub struct PricingInfo {
@@ -970,6 +972,8 @@ dto! {
     pub struct KeepaliveRequest {
         pub session: bool,
         pub agents: bool,
+        /// Beta: the `UserPromptSubmit` hook that asks to confirm a prompt sent after the cache expired.
+        pub cache_guard: bool,
     }
 
     /// Server-sent events on `/api/v1/events`.

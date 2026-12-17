@@ -30,6 +30,7 @@ fn main() -> ExitCode {
         Some("hook") => return fast::hook(home, None),
         Some("keepalive") => return fast::keepalive(home, None),
         Some("keepalive-agent") => return fast::keepalive_agent(home, None),
+        Some("cache-guard") => return fast::cache_guard(home, None),
         _ => {}
     }
     std::panic::set_hook(Box::new(|info| {
@@ -42,6 +43,7 @@ fn main() -> ExitCode {
     match cli.command {
         Command::Keepalive => return fast::keepalive(cli.home, cli.claude_dir),
         Command::KeepaliveAgent => return fast::keepalive_agent(cli.home, cli.claude_dir),
+        Command::CacheGuard => return fast::cache_guard(cli.home, cli.claude_dir),
         _ => {}
     }
     let global = Global {
@@ -119,6 +121,7 @@ fn run(app: &mut App, command: Command) -> CliResult<()> {
         | Command::Hook
         | Command::Keepalive
         | Command::KeepaliveAgent
+        | Command::CacheGuard
         | Command::Completions { .. }
         | Command::Demo { .. } => Ok(()),
     }

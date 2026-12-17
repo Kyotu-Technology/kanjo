@@ -345,7 +345,15 @@ fn a_relative_data_directory_is_named_absolutely() {
 }
 
 fn keepalive(e: &Env, session: bool, agents: bool, version: Option<&str>) -> Result<KeepaliveReport> {
-    set_keepalive_with(&e.paths, &KeepaliveRequest { session, agents }, Path::new(EXE), version, None, Shell::Posix, 1_795_645_900_000)
+    set_keepalive_with(
+        &e.paths,
+        &KeepaliveRequest { session, agents, cache_guard: false },
+        Path::new(EXE),
+        version,
+        None,
+        Shell::Posix,
+        1_795_645_900_000,
+    )
 }
 
 fn keepalive_count(v: &Value, event: &str, arg: &str) -> usize {
@@ -449,8 +457,16 @@ fn keepalive_leaves_foreign_hooks_and_missing_files_alone() {
     assert_eq!(v["hooks"]["PreToolUse"], json!([{"matcher": "Bash", "hooks": [{"type": "command", "command": "/usr/local/bin/guard"}]}]));
     assert_eq!(v["hooks"]["Stop"][0], json!({"hooks": [{"type": "command", "command": "notify-send done"}]}));
     let other = Path::new("/usr/local/bin/kanjo");
-    set_keepalive_with(&e.paths, &KeepaliveRequest { session: true, agents: true }, other, None, None, Shell::Posix, 1_795_645_960_000)
-        .unwrap();
+    set_keepalive_with(
+        &e.paths,
+        &KeepaliveRequest { session: true, agents: true, cache_guard: false },
+        other,
+        None,
+        None,
+        Shell::Posix,
+        1_795_645_960_000,
+    )
+    .unwrap();
     let v = json_of(&e);
     assert_eq!(keepalive_count(&v, "Stop", KEEPALIVE_ARG), 1, "a moved binary replaces its entry");
     assert_eq!(keepalive_count(&v, "SubagentStart", KEEPALIVE_AGENT_ARG), 1);
@@ -479,4 +495,54 @@ fn session_hook_install_does_not_enable_keepalive_and_uninstall_removes_it() {
     keepalive(&e, true, true, Some("2.1.348")).unwrap();
     uninstall(&e, &mut cfg, EXE);
     assert_eq!(text(&e), "{}\n");
+}
+
+fn cache_guard(e: &Env, on: bool) -> KeepaliveReport {
+    set_keepalive_with(
+        &e.paths,
+        &KeepaliveRequest { session: false, agents: false, cache_guard: on },
+        Path::new(EXE),
+        None,
+        None,
+        Shell::Posix,
+        1_795_645_900_000,
+    )
+    .unwrap()
+}
+
+#[test]
+fn cache_guard_installs_and_removes_on_its_own() {
+    let foreign = "{\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"/usr/local/bin/lint-prompt\"\n          }\n        ]\n      }\n    ]\n  }\n}\n";
+    let e = env(Some(foreign));
+    let mut cfg = Config::default();
+    install(&e, &mut cfg, EXE);
+    let installed = text(&e);
+    assert!(!status(&e.paths, &cfg).unwrap().cache_guard);
+
+    let r = cache_guard(&e, true);
+    assert!(r.changed && r.cache_guard && !r.keepalive && !r.keepalive_agents);
+    let v = json_of(&e);
+    assert_eq!(
+        v["hooks"]["UserPromptSubmit"],
+        json!([
+            {"hooks": [{"type": "command", "command": "/usr/local/bin/lint-prompt"}]},
+            {"hooks": [{"type": "command", "command": "'/opt/kanjo/bin/kanjo' cache-guard"}]}
+        ])
+    );
+    assert!(status(&e.paths, &cfg).unwrap().cache_guard);
+    let before = text(&e);
+    assert!(!cache_guard(&e, true).changed);
+    assert_eq!(text(&e), before);
+
+    let r = cache_guard(&e, false);
+    assert!(r.changed && !r.cache_guard);
+    assert_eq!(text(&e), installed);
+
+    cache_guard(&e, true);
+    uninstall(&e, &mut cfg, EXE);
+    assert_eq!(text(&e), foreign, "uninstall removes the guard and keeps the foreign hook");
+
+    let e = env(None);
+    assert!(!cache_guard(&e, false).changed);
+    assert!(!e.paths.claude_settings().exists());
 }
