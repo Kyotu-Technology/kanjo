@@ -4,11 +4,12 @@ use crate::detect;
 use crate::thresholds::*;
 use kanjo_core::api::{
     Anomaly, AnomalyKind, CacheBreaker, CacheInsights, CacheMiss, CacheRow, CauseCount, Confidence, ConfigChange, ContextWarning, Insights,
-    ModelMixSuggestion, Tokens,
+    KeepaliveInsights, ModelMixSuggestion, Tokens,
 };
 use kanjo_core::model::TokenCounts;
 use kanjo_core::pricing::{self, PriceTable};
 use kanjo_core::settings::Settings;
+use kanjo_core::spool::{KEEPALIVE_AGENT, KEEPALIVE_WAKE};
 use kanjo_core::{Ctx, Result, Store};
 use rusqlite::{params, Connection};
 use std::collections::BTreeMap;
@@ -138,8 +139,69 @@ fn cache(conn: &Connection, ctx: &Ctx, from: i64, redact: bool) -> Result<CacheI
         miss_causes,
         recent_misses,
         breakers,
-        keepalive: Default::default(),
+        keepalive: keepalive(conn, ctx, from)?,
     })
+}
+
+fn keepalive(conn: &Connection, ctx: &Ctx, from: i64) -> Result<KeepaliveInsights> {
+    let events = "SELECT session_id, ts FROM session_events WHERE event = ?1 AND ts >= ?2 AND ts <= ?3 ORDER BY ts";
+    let wakes = conn
+        .prepare(events)?
+        .query_map(params![KEEPALIVE_WAKE, from, ctx.now], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut k = KeepaliveInsights {
+        wakes: wakes.len() as i64,
+        turn_cost_usd: Some(0.0),
+        saved_usd_estimate: Some(0.0),
+        agents_instructed: conn.query_row(
+            "SELECT count(*) FROM session_events WHERE event = ?1 AND ts >= ?2 AND ts <= ?3",
+            params![KEEPALIVE_AGENT, from, ctx.now],
+            |r| r.get(0),
+        )?,
+        last_wake_at: wakes.last().map(|w| w.1),
+        ..Default::default()
+    };
+    if wakes.is_empty() {
+        return Ok(k);
+    }
+    let prices = pricing::active(conn)?;
+    let mut turn = conn.prepare(
+        "SELECT model, input, output, cache_read, cache_write_5m, cache_write_1h, cost_usd FROM requests
+         WHERE session_id = ?1 AND is_sidechain = 0 AND ts > ?2 AND ts <= ?3 ORDER BY ts, id LIMIT 1",
+    )?;
+    let mut later = conn.prepare(
+        "SELECT EXISTS (SELECT 1 FROM requests WHERE session_id = ?1 AND is_sidechain = 0
+           AND ts > (SELECT MAX(ts) FROM requests WHERE session_id = ?1 AND is_sidechain = 0 AND ts <= ?2) + ?3)",
+    )?;
+    for (session, ts) in &wakes {
+        let row = turn
+            .query_map(params![session, ts, ts + KEEPALIVE_TURN_MS], |r| {
+                let t = TokenCounts {
+                    input: r.get(1)?,
+                    output: r.get(2)?,
+                    cache_read: r.get(3)?,
+                    cache_write_5m: r.get(4)?,
+                    cache_write_1h: r.get(5)?,
+                };
+                Ok((r.get::<_, String>(0)?, t, r.get::<_, Option<f64>>(6)?))
+            })?
+            .next()
+            .transpose()?;
+        let Some((model, t, cost)) = row else { continue };
+        if t.cache_read > t.cache_write_5m + t.cache_write_1h {
+            k.confirmed += 1;
+        }
+        k.turn_tokens += t.total();
+        k.turn_cost_usd = k.turn_cost_usd.zip(cost).map(|(a, b)| a + b);
+        if later.query_row(params![session, ts, KEEPALIVE_CACHE_TTL_MS], |r| r.get(0))? {
+            k.needed += 1;
+            k.saved_tokens_estimate += t.cache_read;
+            let rewrite = prices.cost(&model, &TokenCounts { cache_write_1h: t.cache_read, ..Default::default() });
+            let read = prices.cost(&model, &TokenCounts { cache_read: t.cache_read, ..Default::default() });
+            k.saved_usd_estimate = k.saved_usd_estimate.zip(rewrite.zip(read)).map(|(a, (w, r))| a + w - r);
+        }
+    }
+    Ok(k)
 }
 
 struct MissRow {

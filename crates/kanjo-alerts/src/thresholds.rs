@@ -7,6 +7,11 @@ use kanjo_core::time::{DAY_MS, HOUR_MS, MINUTE_MS};
 /// most this old and no `SessionEnd` hook marker came after it.
 pub const ACTIVE_SESSION_MS: i64 = kanjo_core::time::ACTIVE_SESSION_MS;
 
+/// Keepalive: the turn a wake caused is the first main-conversation request at most this long after the wake.
+pub const KEEPALIVE_TURN_MS: i64 = 5 * MINUTE_MS;
+/// Keepalive: cache lifetime of the main session; a wake was needed when the session came back later than this after its last request.
+pub const KEEPALIVE_CACHE_TTL_MS: i64 = HOUR_MS;
+
 /// A limit threshold at or above this percentage raises a critical alert.
 pub const LIMIT_CRITICAL_PCT: f64 = 95.0;
 /// A limit threshold at or above this percentage (and below critical) raises a warning; lower ones are informational.

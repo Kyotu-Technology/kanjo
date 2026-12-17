@@ -6,6 +6,7 @@ use kanjo_core::limits::{self, LimitKind, LimitSample};
 use kanjo_core::model::{RequestRow, TokenCounts, ToolKind, ToolUse};
 use kanjo_core::pricing::PriceTable;
 use kanjo_core::settings::{PlanKind, Settings};
+use kanjo_core::spool::{KEEPALIVE_AGENT, KEEPALIVE_WAKE};
 use kanjo_core::store::write;
 use kanjo_core::time::{hour_floor, Ctx, DAY_MS, FIVE_HOURS_MS, HOUR_MS, MINUTE_MS, SEVEN_DAYS_MS};
 use kanjo_core::{Error, Result, Store};
@@ -288,6 +289,7 @@ struct Event {
     source: Option<&'static str>,
     project: usize,
     model: &'static str,
+    agent_type: Option<&'static str>,
 }
 
 struct Change {
@@ -562,6 +564,7 @@ impl Gen<'_> {
             source: Some(source),
             project: s.project,
             model: s.model,
+            agent_type: None,
         });
         let change_at = s.change_mid.then(|| s.start + (s.end - s.start) * self.rng.range(30, 70) / 100);
         let mut change_done = false;
@@ -700,7 +703,42 @@ impl Gen<'_> {
             }
 
             let r = self.rng.f();
-            let gap = if r < 0.008 && !s.focus {
+            let kept = r < 0.006 && !s.focus && turns > 3 && t + 90 * MINUTE_MS < s.end;
+            let gap = if kept {
+                let event = |ts: i64, event: &'static str, agent_type: Option<&'static str>| Event {
+                    ts,
+                    session: id.clone(),
+                    event,
+                    source: None,
+                    project: s.project,
+                    model: s.model,
+                    agent_type,
+                };
+                let mut events = vec![event(t + 3 * SECOND, "Stop", None)];
+                for j in 0..self.rng.range(1, 3) {
+                    events.push(event(t + (8 + 4 * j) * SECOND, KEEPALIVE_AGENT, Some("workflow-subagent")));
+                }
+                let wake = t + 55 * MINUTE_MS;
+                events.push(event(wake, KEEPALIVE_WAKE, None));
+                self.events.extend(events);
+                let turn = wake + self.rng.range(8, 25) * SECOND;
+                let write = self.rng.range(40, 160);
+                let tokens = TokenCounts {
+                    input: self.rng.range(3, 9),
+                    output: self.rng.range(3, 12),
+                    cache_read: ctx,
+                    cache_write_5m: 0,
+                    cache_write_1h: write,
+                };
+                st.requests += 1;
+                st.read += ctx;
+                st.write += write;
+                st.input += tokens.input;
+                ctx += write + tokens.output;
+                cost += self.push(&id, s.project, turn, s.model, tokens, Vec::new(), "end_turn", None, &branch);
+                last = turn;
+                turn - t + self.rng.range(6, 25) * MINUTE_MS
+            } else if r < 0.008 && !s.focus {
                 self.events.push(Event {
                     ts: t + 5 * SECOND,
                     session: id.clone(),
@@ -708,6 +746,7 @@ impl Gen<'_> {
                     source: None,
                     project: s.project,
                     model: s.model,
+                    agent_type: None,
                 });
                 self.rng.range(6 * 60, 30 * 60) * SECOND
             } else if r < 0.11 {
@@ -718,12 +757,13 @@ impl Gen<'_> {
                     source: None,
                     project: s.project,
                     model: s.model,
+                    agent_type: None,
                 });
                 (self.rng.range(20, 150) as f64 * SECOND as f64 / s.pace) as i64
             } else {
                 (self.rng.range(5, 35) as f64 * SECOND as f64 / s.pace) as i64
             };
-            if gap >= 5 * MINUTE_MS && !cold && pending.is_none() {
+            if gap >= 5 * MINUTE_MS && !kept && !cold && pending.is_none() {
                 pending = Some(Miss {
                     session: id.clone(),
                     ts: 0,
@@ -743,6 +783,7 @@ impl Gen<'_> {
                 source: None,
                 project: s.project,
                 model: s.model,
+                agent_type: None,
             });
             let reason = *self.rng.pick(&["prompt_input_exit", "clear", "logout", "other"]);
             self.events.push(Event {
@@ -752,6 +793,7 @@ impl Gen<'_> {
                 source: Some(reason),
                 project: s.project,
                 model: s.model,
+                agent_type: None,
             });
         }
         self.sessions.push(SessionOut {
@@ -829,8 +871,8 @@ impl Gen<'_> {
         }
         for e in &self.events {
             tx.execute(
-                "INSERT INTO session_events (ts, session_id, event, source, cwd, model) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![e.ts, e.session, e.event, e.source, path(e.project), e.model],
+                "INSERT INTO session_events (ts, session_id, event, source, cwd, model, agent_type) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![e.ts, e.session, e.event, e.source, path(e.project), e.model, e.agent_type],
             )?;
         }
         for m in &self.misses {
@@ -1119,6 +1161,13 @@ mod tests {
             count(s, "SELECT count(*) FROM cache_misses WHERE causes LIKE '%system_prompt_changed%' OR causes LIKE '%tools_changed%'") > 0
         );
         assert!(count(s, "SELECT count(*) FROM cache_misses WHERE causes LIKE '%ttl_expired_5m%'") > 0);
+        assert!(count(s, "SELECT count(*) FROM session_events WHERE event = 'KeepaliveAgent' AND agent_type = 'workflow-subagent'") > 0);
+        let turns = count(
+            s,
+            "SELECT count(*) FROM session_events e WHERE e.event = 'KeepaliveWake' AND EXISTS (SELECT 1 FROM requests r
+               WHERE r.session_id = e.session_id AND r.is_sidechain = 0 AND r.ts > e.ts AND r.ts <= e.ts + 300000 AND r.cache_read > 0)",
+        );
+        assert!(turns >= 3, "{turns} keepalive turns");
 
         let latest = s.read(|c| limits::latest(c, LimitKind::FiveHour)).unwrap().unwrap();
         assert!(NOW - latest.ts < 15 * MINUTE_MS);
