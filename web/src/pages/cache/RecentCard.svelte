@@ -6,7 +6,7 @@
   import DataTable, { type Column } from '../../lib/ui/DataTable.svelte';
 
   let { items, refreshing = false }: { items: CacheExpiry[]; refreshing?: boolean } = $props();
-  const gap = (ms: number) => (ms < 3_600_000 && ms % 60_000 >= 1000 ? t('cache.recent.min_sec', { m: Math.floor(ms / 60_000), s: Math.floor((ms % 60_000) / 1000) }) : fmt.duration(ms));
+  const gap = (ms: number) => (ms < 3_600_000 && ms % 60_000 > 0 ? t('cache.recent.min_sec', { m: Math.floor(ms / 60_000), s: Math.floor((ms % 60_000) / 1000) }) : fmt.duration(ms));
   let sortKey = $state('when');
   let sortDir = $state<'asc' | 'desc'>('desc');
   const columns = $derived<Column<CacheExpiry>[]>([

@@ -29,7 +29,7 @@ test('the verdict tells each case apart', () => {
   expect(verdict(report(0, 0, 0), off).state).toBe('none');
   expect(verdict(report(0, 0, 4), off)).toMatchObject({ state: 'idle_only', count: 4, preventable: 0, off: [] });
   expect(verdict(report(2, 3, 4), off)).toMatchObject({ state: 'switch_on', count: 9, tokens: 9000, cost: 9, preventable: 5, off: ['session', 'agents'] });
-  expect(verdict(report(2, 3, 4), { session: true, agents: false })).toMatchObject({ state: 'switch_on', off: ['agents'] });
+  expect(verdict(report(2, 3, 4), { session: true, agents: false })).toMatchObject({ state: 'switch_on', off: ['agents'], offCount: 3, preventable: 5 });
   expect(verdict(report(2, 0, 4), { session: true, agents: false })).toMatchObject({ state: 'already_on', preventable: 2, off: [] });
   expect(verdict(report(2, 3, 4), on).state).toBe('already_on');
   expect(verdict(report(2, 3, 4), null)).toMatchObject({ state: 'preventable', off: [] });

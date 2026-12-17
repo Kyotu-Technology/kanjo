@@ -967,6 +967,7 @@ const en = {
         limits: 'Open Limits',
         budget: 'See budget',
         insights: 'Open Insights',
+        cache: 'Open Cache',
         usage: 'Open Usage',
       },
       budget: {

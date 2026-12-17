@@ -72,7 +72,7 @@
         <ModelMix items={d.model_mix} refreshing={insights.refreshing} />
         <ContextCard items={d.context_warnings} refreshing={insights.refreshing} />
       </div>
-      {#if cache.data}<CacheSummary r={cache.data} refreshing={cache.refreshing} />{/if}
+      {#if cache.data}<CacheSummary r={cache.data} refreshing={cache.refreshing} />{:else if !cache.error}<Card><Skeleton lines={3} /></Card>{/if}
       <Anomalies items={d.anomalies} refreshing={insights.refreshing} />
     {:else}
       <div class="two">

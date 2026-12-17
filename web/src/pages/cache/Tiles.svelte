@@ -39,6 +39,7 @@
   .tiles {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: end;
     gap: var(--sp-4);
   }
   .value {

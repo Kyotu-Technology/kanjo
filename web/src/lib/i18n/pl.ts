@@ -1026,6 +1026,7 @@ const pl: Messages = {
         limits: 'Otwórz Limity',
         budget: 'Zobacz budżet',
         insights: 'Otwórz Wskazówki',
+        cache: 'Otwórz Pamięć podręczną',
         usage: 'Otwórz Użycie',
       },
       budget: {

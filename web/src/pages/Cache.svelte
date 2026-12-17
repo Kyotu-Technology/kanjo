@@ -38,7 +38,7 @@
         : tn('cache.verdict.expired', v.count, { days, tokens, cost: fmt.money(v.cost) });
     const names = v.off.map((p) => tk(`cache.part.${p}`));
     const parts = names.length > 1 ? t('cache.verdict.and', { a: names[0], b: names[1] }) : (names[0] ?? '');
-    const second = v.state === 'idle_only' ? t('cache.verdict.idle_only') : tn(`cache.verdict.${v.state}` as 'cache.verdict.preventable', v.preventable, { parts });
+    const second = v.state === 'idle_only' ? t('cache.verdict.idle_only') : tn(`cache.verdict.${v.state}` as 'cache.verdict.preventable', v.state === 'switch_on' ? v.offCount : v.preventable, { parts });
     return [first, second];
   });
 

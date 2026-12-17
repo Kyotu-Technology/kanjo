@@ -18,4 +18,5 @@ test('an alert about a project without a session opens the project in Sessions',
 test('limit and budget alerts link to their page', () => {
   expect(alertLink(alert('limit_forecast', { window: 'five_hour', used_pct: 82 }))?.kind).toBe('limits');
   expect(alertLink(alert('budget_warning', { budget_id: 4 }))).toEqual({ kind: 'budget', id: 4 });
+  expect(alertLink(alert('cache_miss_streak', { misses: 4 }))).toEqual({ kind: 'cache', href: '#/cache' });
 });

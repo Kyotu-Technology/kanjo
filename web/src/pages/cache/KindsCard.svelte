@@ -39,7 +39,7 @@
               {#if p}
                 <a href={href('/settings', { section: 'keepalive' })}>{t('cache.kinds.keepalive_part', { part: tk(`cache.part.${p}`) })}</a>
                 {#if on}
-                  <span class={['state', on[p] ? 'on' : 'off']}><Icon name={on[p] ? 'check' : 'x'} size={14} />{on[p] ? t('common.on') : t('common.off')}</span>
+                  <span class={['state', on[p] ? 'on' : g.count ? 'off' : 'idle']}><Icon name={on[p] ? 'check' : 'x'} size={14} />{on[p] ? t('common.on') : t('common.off')}</span>
                 {/if}
               {:else}
                 <span class="muted">{t('cache.kinds.nothing')}</span>
@@ -120,6 +120,10 @@
   .off {
     background: var(--warning-soft);
     color: var(--warning-ink);
+  }
+  .idle {
+    background: var(--surface-3);
+    color: var(--ink-2);
   }
   .muted {
     color: var(--ink-3);
