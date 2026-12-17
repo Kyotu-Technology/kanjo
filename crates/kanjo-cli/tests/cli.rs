@@ -653,3 +653,114 @@ fn polish_texts_treat_kanjo_as_neuter() {
         }
     }
 }
+
+fn keepalive_payload(session: &str, tasks: &str) -> String {
+    format!(
+        r#"{{"hook_event_name":"Stop","session_id":"{session}","cwd":"/work/app","last_assistant_message":"secret text","background_tasks":[{tasks}]}}"#
+    )
+}
+
+const SUBAGENT_TASK: &str = r#"{"id":"t1","type":"subagent","description":"secret task"}"#;
+
+fn wake_lines(env: &Env) -> Vec<Value> {
+    env.spool_lines().into_iter().filter(|l| l["event"] == "KeepaliveWake").collect()
+}
+
+#[test]
+fn keepalive_without_background_agents_exits_at_once() {
+    let env = Env::new();
+    let shell = r#"{"id":"t1","type":"shell","command":"sleep 1000"}"#;
+    let o = env.run_stdin(&["keepalive"], keepalive_payload("sess-1", shell).as_bytes());
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(o.stdout.is_empty() && o.stderr.is_empty());
+    assert!(!std::fs::read_to_string(env.home.join("keepalive/sess-1")).unwrap().is_empty(), "the marker is written every time");
+    assert!(env.spool_lines().is_empty());
+}
+
+#[test]
+fn keepalive_wakes_the_session_while_agents_run() {
+    let env = Env::new();
+    let start = Instant::now();
+    let mut cmd = env.cmd(&["--claude-dir", env.claude.to_str().unwrap(), "keepalive"]);
+    cmd.env("KANJO_KEEPALIVE_DELAY_SECS", "1");
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(keepalive_payload("sess-2", SUBAGENT_TASK).as_bytes()).unwrap();
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    assert!(text(&o.stderr).contains("Kanjo cache keepalive: background work is still running."));
+    let lines = wake_lines(&env);
+    assert_eq!(lines.len(), 1);
+    assert_eq!((lines[0]["session_id"].as_str(), lines[0]["cwd"].as_str()), (Some("sess-2"), Some("/work/app")));
+    let spooled = env.spool_lines().iter().map(|l| l.to_string()).collect::<String>();
+    assert!(!spooled.contains("secret"), "no conversation text is kept: {spooled}");
+}
+
+#[test]
+fn keepalive_stands_down_when_a_later_stop_replaces_the_marker() {
+    let env = Env::new();
+    let mut cmd = env.cmd(&["keepalive"]);
+    cmd.env("KANJO_KEEPALIVE_DELAY_SECS", "30");
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(keepalive_payload("sess-3", SUBAGENT_TASK).as_bytes()).unwrap();
+    let marker = env.home.join("keepalive/sess-3");
+    let start = Instant::now();
+    while std::fs::read_to_string(&marker).unwrap_or_default().is_empty() && start.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let first = std::fs::read_to_string(&marker).unwrap();
+    let o = env.run_stdin(&["keepalive"], keepalive_payload("sess-3", "").as_bytes());
+    assert_eq!(o.status.code(), Some(0));
+    assert_ne!(std::fs::read_to_string(&marker).unwrap(), first);
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(o.stderr.is_empty());
+    assert!(wake_lines(&env).is_empty());
+
+    let o = env.run_stdin(&["hook"], br#"{"hook_event_name":"SessionEnd","session_id":"sess-3"}"#);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(!marker.exists(), "SessionEnd removes the marker");
+}
+
+#[test]
+fn keepalive_ignores_bad_session_ids_and_input() {
+    let env = Env::new();
+    let long = "a".repeat(129);
+    for id in ["", "../config", "a b", "sess/1", long.as_str()] {
+        let mut cmd = env.cmd(&["keepalive"]);
+        cmd.env("KANJO_KEEPALIVE_DELAY_SECS", "1");
+        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(keepalive_payload(id, SUBAGENT_TASK).as_bytes()).unwrap();
+        let o = child.wait_with_output().unwrap();
+        assert_eq!(o.status.code(), Some(0), "{id}: {}", text(&o.stderr));
+    }
+    for bad in [&b""[..], b"garbage", b"[]", br#"{"session_id":"s","background_tasks":"x"}"#] {
+        assert_eq!(env.run_stdin(&["keepalive"], bad).status.code(), Some(0));
+        assert_eq!(env.run_stdin(&["keepalive-agent"], bad).status.code(), Some(0));
+    }
+    assert!(wake_lines(&env).is_empty());
+    let markers: Vec<String> =
+        std::fs::read_dir(env.home.join("keepalive")).unwrap().map(|d| d.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(markers, ["s"], "only the valid session id gets a marker, whatever its task list");
+
+    let o = env.run_stdin(&["hook"], br#"{"hook_event_name":"SessionEnd","session_id":"../config.toml"}"#);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(env.home.join("config.toml").exists(), "a session id never names a file outside the marker directory");
+}
+
+#[test]
+fn keepalive_agent_prints_the_waiting_rule() {
+    let env = Env::new();
+    let payload =
+        br#"{"hook_event_name":"SubagentStart","session_id":"sess-4","cwd":"/work/app","agent_type":"workflow-subagent","agent_id":"a1"}"#;
+    let o = env.run_stdin(&["keepalive-agent"], payload);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let v = json(&o);
+    assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SubagentStart");
+    assert!(v["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("240000 ms"));
+    let lines = env.spool_lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["event"], "KeepaliveAgent");
+    assert_eq!(lines[0]["agent_type"], "workflow-subagent");
+    assert_eq!(lines[0]["session_id"], "sess-4");
+}

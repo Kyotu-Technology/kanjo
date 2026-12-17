@@ -1,6 +1,7 @@
-//! The two commands Claude Code runs itself: `kanjo statusline` on every status
-//! update and `kanjo hook` on session events. They must be fast and must never
-//! fail: no database, no async runtime, no language lookup, always exit 0.
+//! The commands Claude Code runs itself: `kanjo statusline` on every status
+//! update, `kanjo hook` on session events and the keepalive hooks. They must
+//! never fail: no database, no async runtime, no language lookup, exit 0
+//! (only `kanjo keepalive` exits 2, on purpose, to wake the session).
 
 use kanjo_core::config::Config;
 use kanjo_core::paths::Paths;
@@ -11,7 +12,7 @@ use serde::Deserialize;
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MAX_PAYLOAD: u64 = 16 * 1024 * 1024;
 const CHAIN_TIMEOUT: Duration = Duration::from_secs(2);
@@ -116,6 +117,105 @@ pub fn hook(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
         model: model_id(&h.model),
         agent_type: text(&h.agent_type),
     };
+    if record.event == "SessionEnd" && valid_session_id(&record.session_id) {
+        let _ = std::fs::remove_file(paths.keepalive_dir().join(&record.session_id));
+    }
     let _ = spool::append(&paths.spool_dir(), now, &SpoolRecord::Hook(record));
+    ExitCode::SUCCESS
+}
+
+const KEEPALIVE_DELAY_SECS: u64 = 3300;
+const KEEPALIVE_SLEPT_GRACE_SECS: u64 = 120;
+const KEEPALIVE_WAKE_TEXT: &str = "Kanjo cache keepalive: background work is still running. Reply with one word and keep waiting.";
+const KEEPALIVE_AGENT_TEXT: &str = "Prompt cache of this agent expires after 5 minutes without an API request, and a REPL or Bash call here blocks until it ends. So one call must never wait longer than 240 s. Give every command that may run long a timeout of 240000 ms: past it the command keeps running in the background and its output goes to a file. Return, then check on it in the next call, again waiting at most 240 s per call. Never run standalone waits or polling loops longer than 240 s in one call.";
+
+/// The only fields of a keepalive hook payload Kanjo reads; the rest carries conversation text and is skipped.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct KeepaliveInput {
+    session_id: Option<serde_json::Value>,
+    cwd: Option<serde_json::Value>,
+    agent_type: Option<serde_json::Value>,
+    background_tasks: Option<serde_json::Value>,
+}
+
+fn valid_session_id(id: &str) -> bool {
+    (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn waits_on_agents(input: &KeepaliveInput) -> bool {
+    let tasks = input.background_tasks.as_ref().and_then(serde_json::Value::as_array);
+    tasks.into_iter().flatten().filter_map(|t| t.get("type")?.as_str()).any(|k| k.contains("subagent") || k.contains("workflow"))
+}
+
+fn keepalive_delay() -> Duration {
+    let secs = std::env::var("KANJO_KEEPALIVE_DELAY_SECS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(KEEPALIVE_DELAY_SECS);
+    Duration::from_secs(secs)
+}
+
+/// Stop hook run with `asyncRewake`: while background agents run, waits until
+/// shortly before the main session's one-hour cache expires and exits 2 so
+/// Claude Code wakes the session for a short turn. A later Stop of the same
+/// session replaces the marker token, which makes this waiter stand down.
+pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
+    std::panic::set_hook(Box::new(|_| std::process::exit(0)));
+    let input = read_stdin();
+    let Ok(k) = serde_json::from_slice::<KeepaliveInput>(&input) else { return ExitCode::SUCCESS };
+    let Some(session_id) = text(&k.session_id).filter(|s| valid_session_id(s)) else { return ExitCode::SUCCESS };
+    let Ok(paths) = Paths::resolve(home, claude_dir) else { return ExitCode::SUCCESS };
+    let dir = paths.keepalive_dir();
+    if kanjo_core::paths::create_private_dir(&dir).is_err() {
+        return ExitCode::SUCCESS;
+    }
+    let marker = dir.join(&session_id);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+    let token = format!("{}-{nanos}", std::process::id());
+    if std::fs::write(&marker, &token).is_err() || !waits_on_agents(&k) {
+        return ExitCode::SUCCESS;
+    }
+    let delay = keepalive_delay();
+    let poll = Duration::from_secs(if delay < Duration::from_secs(60) { 1 } else { 15 });
+    let start = SystemTime::now();
+    loop {
+        let elapsed = SystemTime::now().duration_since(start).unwrap_or_default();
+        if elapsed > delay + Duration::from_secs(KEEPALIVE_SLEPT_GRACE_SECS) {
+            return ExitCode::SUCCESS;
+        }
+        if std::fs::read_to_string(&marker).ok().as_deref() != Some(token.as_str()) {
+            return ExitCode::SUCCESS;
+        }
+        if elapsed >= delay {
+            break;
+        }
+        std::thread::sleep(poll.min(delay - elapsed));
+    }
+    let now = kanjo_core::time::now_ms();
+    let record = HookRecord { ts: now, event: spool::KEEPALIVE_WAKE.into(), session_id, cwd: text(&k.cwd), ..Default::default() };
+    let _ = spool::append(&paths.spool_dir(), now, &SpoolRecord::Hook(record));
+    let _ = writeln!(std::io::stderr(), "{KEEPALIVE_WAKE_TEXT}");
+    ExitCode::from(2)
+}
+
+/// SubagentStart hook for workflow agents: gives the agent the 240 s waiting rule.
+pub fn keepalive_agent(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
+    std::panic::set_hook(Box::new(|_| std::process::exit(0)));
+    let input = read_stdin();
+    let k = serde_json::from_slice::<KeepaliveInput>(&input).unwrap_or_default();
+    if let (Some(session_id), Ok(paths)) = (text(&k.session_id).filter(|s| valid_session_id(s)), Paths::resolve(home, claude_dir)) {
+        let now = kanjo_core::time::now_ms();
+        let record = HookRecord {
+            ts: now,
+            event: spool::KEEPALIVE_AGENT.into(),
+            session_id,
+            cwd: text(&k.cwd),
+            agent_type: text(&k.agent_type),
+            ..Default::default()
+        };
+        let _ = spool::append(&paths.spool_dir(), now, &SpoolRecord::Hook(record));
+    }
+    let out = serde_json::json!({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": KEEPALIVE_AGENT_TEXT}});
+    let mut stdout = std::io::stdout().lock();
+    let _ = writeln!(stdout, "{out}");
+    let _ = stdout.flush();
     ExitCode::SUCCESS
 }

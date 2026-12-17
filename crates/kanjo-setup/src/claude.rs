@@ -1,5 +1,6 @@
 //! Kanjo's entries in Claude Code's user settings (`statusLine` and the
-//! `SessionStart`, `Stop` and `SessionEnd` hooks).
+//! `SessionStart`, `Stop` and `SessionEnd` hooks), plus the opt-in prompt cache
+//! keepalive (a second `Stop` hook, a `SubagentStart` hook and two `env` keys).
 //!
 //! Everything else in settings.json is kept as it was, including key order and
 //! indentation. Changes are written atomically, an existing file is copied to
@@ -7,7 +8,7 @@
 //! operation is idempotent.
 
 use crate::shell::{self, Shell};
-use kanjo_core::api::HookInstallRequest;
+use kanjo_core::api::{HookInstallRequest, KeepaliveRequest};
 use kanjo_core::config::Config;
 use kanjo_core::paths::Paths;
 use kanjo_core::{Error, Result};
@@ -23,6 +24,16 @@ pub const HOOK_ARG: &str = "hook";
 /// `refreshInterval` of a newly created statusLine entry, in seconds.
 pub const DEFAULT_REFRESH_SECS: u64 = 30;
 pub const BACKUP_MARKER: &str = ".kanjo-backup-";
+pub const KEEPALIVE_ARG: &str = "keepalive";
+pub const KEEPALIVE_AGENT_ARG: &str = "keepalive-agent";
+/// Oldest Claude Code that stops waking a session after 8 consecutive wakes.
+pub const MIN_CC_KEEPALIVE: &str = "2.1.333";
+/// `timeout` of the keepalive Stop hook, in seconds: longer than its wait.
+pub const KEEPALIVE_TIMEOUT_SECS: u64 = 3400;
+pub const KEEPALIVE_AGENT_MATCHER: &str = "workflow-subagent";
+/// `env` keys the agents part sets, each only when absent, to this value.
+pub const KEEPALIVE_ENV: [&str; 2] = ["BASH_MAX_TIMEOUT_MS", "BASH_DEFAULT_TIMEOUT_MS"];
+pub const KEEPALIVE_ENV_VALUE: &str = "240000";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -49,6 +60,10 @@ pub struct IntegrationStatus {
     pub hooks: [bool; 3],
     /// `cleanupPeriodDays` when set.
     pub cleanup_period_days: Option<i64>,
+    /// Kanjo's keepalive Stop hook is present.
+    pub keepalive: bool,
+    /// Kanjo's keepalive SubagentStart hook is present.
+    pub keepalive_agents: bool,
 }
 
 impl IntegrationStatus {
@@ -75,6 +90,17 @@ pub struct InstallReport {
     pub statusline_installed: bool,
     pub session_hooks_installed: bool,
     pub chain_command: Option<String>,
+}
+
+/// Outcome of `set_keepalive`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KeepaliveReport {
+    pub settings_path: PathBuf,
+    pub changed: bool,
+    pub created: bool,
+    pub backup: Option<PathBuf>,
+    pub keepalive: bool,
+    pub keepalive_agents: bool,
 }
 
 struct Doc {
@@ -234,7 +260,11 @@ fn is_kanjo_statusline(cmd: &str, exe: Option<&Path>) -> bool {
 }
 
 fn is_kanjo_hook(handler: &Value, exe: Option<&Path>) -> bool {
-    command_of(handler).is_some_and(|c| shell::is_kanjo_command(c, HOOK_ARG, exe))
+    is_kanjo_handler(handler, HOOK_ARG, exe)
+}
+
+fn is_kanjo_handler(handler: &Value, arg: &str, exe: Option<&Path>) -> bool {
+    command_of(handler).is_some_and(|c| shell::is_kanjo_command(c, arg, exe))
 }
 
 fn statusline_slot(root: &Map<String, Value>, exe: Option<&Path>) -> StatuslineSlot {
@@ -248,8 +278,12 @@ fn statusline_slot(root: &Map<String, Value>, exe: Option<&Path>) -> StatuslineS
 }
 
 fn hook_present(root: &Map<String, Value>, event: &str, exe: Option<&Path>) -> bool {
+    handler_present(root, event, HOOK_ARG, exe)
+}
+
+fn handler_present(root: &Map<String, Value>, event: &str, arg: &str, exe: Option<&Path>) -> bool {
     root.get("hooks").and_then(|h| h.get(event)).and_then(Value::as_array).is_some_and(|groups| {
-        groups.iter().any(|g| g.get("hooks").and_then(Value::as_array).is_some_and(|hs| hs.iter().any(|h| is_kanjo_hook(h, exe))))
+        groups.iter().any(|g| g.get("hooks").and_then(Value::as_array).is_some_and(|hs| hs.iter().any(|h| is_kanjo_handler(h, arg, exe))))
     })
 }
 
@@ -270,6 +304,8 @@ pub fn status(paths: &Paths, config: &Config) -> Result<IntegrationStatus> {
         chain_command: None,
         hooks: [false; 3],
         cleanup_period_days: None,
+        keepalive: false,
+        keepalive_agents: false,
     };
     let doc = match Doc::load(&path) {
         Ok(d) => d,
@@ -288,6 +324,8 @@ pub fn status(paths: &Paths, config: &Config) -> Result<IntegrationStatus> {
         st.hooks[i] = hook_present(&doc.root, ev, exe);
     }
     st.cleanup_period_days = doc.root.get("cleanupPeriodDays").and_then(Value::as_i64);
+    st.keepalive = handler_present(&doc.root, "Stop", KEEPALIVE_ARG, exe);
+    st.keepalive_agents = handler_present(&doc.root, "SubagentStart", KEEPALIVE_AGENT_ARG, exe);
     Ok(st)
 }
 
@@ -319,7 +357,11 @@ pub fn uninstall(paths: &Paths, config: &mut Config, exe: &Path) -> Result<Insta
 }
 
 fn hook_handler(shell: Shell, exe: &Path, home: Option<&Path>) -> Value {
-    let mut h = json!({"type": "command", "command": shell::command_line_with(shell, exe, home, HOOK_ARG)});
+    handler(shell, exe, home, HOOK_ARG)
+}
+
+fn handler(shell: Shell, exe: &Path, home: Option<&Path>, arg: &str) -> Value {
+    let mut h = json!({"type": "command", "command": shell::command_line_with(shell, exe, home, arg)});
     if shell == Shell::PowerShell {
         h["shell"] = json!("powershell");
     }
@@ -333,13 +375,17 @@ fn as_object<'a>(v: &'a mut Value, what: &str) -> Result<&'a mut Map<String, Val
 /// Removes Kanjo's handlers from one event's groups, dropping groups left
 /// empty by the removal. Returns how many handlers were removed.
 fn strip_kanjo_hooks(groups: &mut Vec<Value>, exe: Option<&Path>) -> usize {
+    strip_kanjo_handlers(groups, HOOK_ARG, exe)
+}
+
+fn strip_kanjo_handlers(groups: &mut Vec<Value>, arg: &str, exe: Option<&Path>) -> usize {
     let mut removed = 0;
     groups.retain_mut(|g| {
         let Some(hs) = g.get_mut("hooks").and_then(Value::as_array_mut) else {
             return true;
         };
         let before = hs.len();
-        hs.retain(|h| !is_kanjo_hook(h, exe));
+        hs.retain(|h| !is_kanjo_handler(h, arg, exe));
         let gone = before - hs.len();
         removed += gone;
         !(gone > 0 && hs.is_empty())
@@ -434,21 +480,11 @@ pub fn uninstall_with(paths: &Paths, config: &mut Config, exe: &Path, now_ms: i6
         }
     }
 
-    let mut hooks_now_empty = false;
-    if let Some(Value::Object(hooks)) = doc.root.get_mut("hooks") {
-        for ev in HOOK_EVENTS {
-            let Some(Value::Array(groups)) = hooks.get_mut(ev) else {
-                continue;
-            };
-            if strip_kanjo_hooks(groups, Some(exe)) > 0 && groups.is_empty() {
-                hooks.shift_remove(ev);
-                hooks_now_empty = hooks.is_empty();
-            }
-        }
+    for ev in HOOK_EVENTS {
+        remove_handlers(&mut doc.root, ev, HOOK_ARG, Some(exe));
     }
-    if hooks_now_empty {
-        doc.root.shift_remove("hooks");
-    }
+    remove_handlers(&mut doc.root, "Stop", KEEPALIVE_ARG, Some(exe));
+    remove_keepalive_agents(&mut doc.root, Some(exe));
 
     let (changed, created, backup) = if doc.original.is_some() { doc.save(now_ms)? } else { (false, false, None) };
     if config.statusline.chain_command.is_some() {
@@ -463,6 +499,124 @@ pub fn uninstall_with(paths: &Paths, config: &mut Config, exe: &Path, now_ms: i6
         statusline_installed: false,
         session_hooks_installed: false,
         chain_command: None,
+    })
+}
+
+/// Removes Kanjo's `arg` handlers from `event`, dropping the event and then
+/// `hooks` when the removal left them empty.
+fn remove_handlers(root: &mut Map<String, Value>, event: &str, arg: &str, exe: Option<&Path>) {
+    let Some(Value::Object(hooks)) = root.get_mut("hooks") else {
+        return;
+    };
+    let Some(Value::Array(groups)) = hooks.get_mut(event) else {
+        return;
+    };
+    if strip_kanjo_handlers(groups, arg, exe) > 0 && groups.is_empty() {
+        hooks.shift_remove(event);
+        if hooks.is_empty() {
+            root.shift_remove("hooks");
+        }
+    }
+}
+
+/// Makes `group` the only group of `event` holding Kanjo's `arg` handler.
+fn put_group(root: &mut Map<String, Value>, event: &str, arg: &str, group: Value, exe: &Path) -> Result<()> {
+    let hooks = as_object(root.entry("hooks").or_insert_with(|| json!({})), "hooks")?;
+    let groups = hooks.entry(event).or_insert_with(|| json!([]));
+    let groups = groups.as_array_mut().ok_or_else(|| Error::Invalid(format!("settings.json: hooks.{event} is not an array")))?;
+    let ours = groups
+        .iter()
+        .filter_map(|g| g.get("hooks").and_then(Value::as_array))
+        .flatten()
+        .filter(|h| is_kanjo_handler(h, arg, Some(exe)))
+        .count();
+    if ours == 1 && groups.contains(&group) {
+        return Ok(());
+    }
+    strip_kanjo_handlers(groups, arg, Some(exe));
+    groups.push(group);
+    Ok(())
+}
+
+/// Removes the agents part: the SubagentStart hook and, only when that hook
+/// was there, each keepalive `env` key holding exactly Kanjo's value.
+fn remove_keepalive_agents(root: &mut Map<String, Value>, exe: Option<&Path>) {
+    if !handler_present(root, "SubagentStart", KEEPALIVE_AGENT_ARG, exe) {
+        return;
+    }
+    remove_handlers(root, "SubagentStart", KEEPALIVE_AGENT_ARG, exe);
+    let Some(Value::Object(env)) = root.get_mut("env") else {
+        return;
+    };
+    let before = env.len();
+    for key in KEEPALIVE_ENV {
+        if env.get(key).and_then(Value::as_str) == Some(KEEPALIVE_ENV_VALUE) {
+            env.shift_remove(key);
+        }
+    }
+    if env.is_empty() && before > 0 {
+        root.shift_remove("env");
+    }
+}
+
+/// True when `version` is a Claude Code version that supports the keepalive Stop hook.
+pub fn keepalive_supported(version: Option<&str>) -> bool {
+    let min = crate::doctor::parse_version(MIN_CC_KEEPALIVE);
+    version.and_then(crate::doctor::parse_version).is_some_and(|v| Some(v) >= min)
+}
+
+/// Sets both parts of the prompt cache keepalive to the state in `req`:
+/// `true` installs a part, `false` removes it. Turning the session part on is
+/// refused when `cc_version`, the Claude Code version last seen, is unknown or
+/// older than [`MIN_CC_KEEPALIVE`].
+pub fn set_keepalive(paths: &Paths, req: &KeepaliveRequest, exe: &Path, cc_version: Option<&str>) -> Result<KeepaliveReport> {
+    let home = home_arg(paths);
+    set_keepalive_with(paths, req, exe, cc_version, home.as_deref(), Shell::current(), kanjo_core::time::now_ms())
+}
+
+/// `set_keepalive` with an explicit data directory argument, shell and clock.
+pub fn set_keepalive_with(
+    paths: &Paths,
+    req: &KeepaliveRequest,
+    exe: &Path,
+    cc_version: Option<&str>,
+    home: Option<&Path>,
+    shell: Shell,
+    now_ms: i64,
+) -> Result<KeepaliveReport> {
+    let mut doc = Doc::load(&paths.claude_settings())?;
+    let ex = Some(exe);
+    if req.session && !handler_present(&doc.root, "Stop", KEEPALIVE_ARG, ex) && !keepalive_supported(cc_version) {
+        let seen = cc_version.map_or_else(|| "no Claude Code version seen yet".to_string(), |v| format!("Claude Code {v} seen"));
+        return Err(Error::Invalid(format!("the cache keepalive needs Claude Code {MIN_CC_KEEPALIVE} or newer ({seen})")));
+    }
+    if req.session {
+        let mut h = handler(shell, exe, home, KEEPALIVE_ARG);
+        h["asyncRewake"] = json!(true);
+        h["timeout"] = json!(KEEPALIVE_TIMEOUT_SECS);
+        put_group(&mut doc.root, "Stop", KEEPALIVE_ARG, json!({"hooks": [h]}), exe)?;
+    } else {
+        remove_handlers(&mut doc.root, "Stop", KEEPALIVE_ARG, ex);
+    }
+    if req.agents {
+        let group = json!({"matcher": KEEPALIVE_AGENT_MATCHER, "hooks": [handler(shell, exe, home, KEEPALIVE_AGENT_ARG)]});
+        put_group(&mut doc.root, "SubagentStart", KEEPALIVE_AGENT_ARG, group, exe)?;
+        let env = as_object(doc.root.entry("env").or_insert_with(|| json!({})), "env")?;
+        for key in KEEPALIVE_ENV {
+            env.entry(key).or_insert_with(|| json!(KEEPALIVE_ENV_VALUE));
+        }
+    } else {
+        remove_keepalive_agents(&mut doc.root, ex);
+    }
+
+    let (changed, created, backup) = if doc.original.is_none() && doc.root.is_empty() { (false, false, None) } else { doc.save(now_ms)? };
+    Ok(KeepaliveReport {
+        settings_path: doc.path.clone(),
+        changed,
+        created,
+        backup,
+        keepalive: handler_present(&doc.root, "Stop", KEEPALIVE_ARG, ex),
+        keepalive_agents: handler_present(&doc.root, "SubagentStart", KEEPALIVE_AGENT_ARG, ex),
     })
 }
 
