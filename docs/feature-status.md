@@ -41,6 +41,7 @@ The starting point was a coverage matrix written during an internal review, befo
 | 6 | CSV/JSON export | done | `GET /api/v1/export/{view}`; `kanjo export`; `web/src/lib/shell/exports.svelte.ts` | Every page with data has an export. Usage, breakdown, sessions, blocks, turns, alerts and audit are exported by the server as CSV or JSON and audited. Dashboard, Limits, Insights, Projects and session detail save the data they show as JSON in the browser, which is not audited; the CLI and the server have no export view for those. The matrix had this partial (7 views). |
 | 6 | Local API | done | `router` in `crates/kanjo-server/src/handlers.rs`; [api.md](api.md); `--json` on every command |  |
 | 7 | Cache hit ratio and miss causes | done | `insights` cache section in `crates/kanjo-alerts/src/insights.rs`; `Cache.svelte` | Hit ratio per project and session; causes overall and per miss. |
+| 7 | Prompt cache keepalive (beta) | done | `kanjo keepalive`, `kanjo keepalive-agent`; `set_keepalive` in `crates/kanjo-setup/src/claude.rs`; `PUT /api/v1/system/keepalive`; keepalive in `insights.rs` | Off by default; two switches in Settings, figures in the Insights cache section. Run on Linux with Claude Code 2.1.348 only. |
 | 7 | Most expensive sessions and turns | done | `/api/v1/sessions?sort=cost`, `top_turns`; `Turns.svelte` | Metadata only. |
 | 7 | Model mix suggestions | done | model mix in `insights.rs`; `ModelMix.svelte` | With an estimated saving. |
 | 7 | Long-context warning | done | `ContextNearLimit`; `ContextCard.svelte` |  |
