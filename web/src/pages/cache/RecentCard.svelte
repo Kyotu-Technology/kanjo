@@ -4,6 +4,7 @@
   import { href } from '../../lib/router';
   import Card from '../../lib/ui/Card.svelte';
   import DataTable, { type Column } from '../../lib/ui/DataTable.svelte';
+  import Money from '../../lib/ui/Money.svelte';
 
   let { items, refreshing = false }: { items: CacheExpiry[]; refreshing?: boolean } = $props();
   const gap = (ms: number) => (ms < 3_600_000 && ms % 60_000 > 0 ? t('cache.recent.min_sec', { m: Math.floor(ms / 60_000), s: Math.floor((ms % 60_000) / 1000) }) : fmt.duration(ms));
@@ -16,6 +17,7 @@
     { key: 'agent', label: t('cache.recent.col_agent'), value: (e) => e.agent_type ?? '', optional: true },
     { key: 'gap', label: t('cache.recent.col_gap'), align: 'end', value: (e) => e.gap_ms, optional: true },
     { key: 'tokens', label: t('cache.recent.col_tokens'), align: 'end', value: (e) => e.rewritten_tokens },
+    { key: 'cost', label: t('cache.recent.col_cost'), align: 'end', value: (e) => e.cost_usd_estimate ?? -1, optional: true },
   ]);
 </script>
 
@@ -27,6 +29,7 @@
       {:else if col.key === 'kind'}{tk(`cache.recent.kind.${e.kind}`)}
       {:else if col.key === 'agent'}{e.agent_type ?? ''}
       {:else if col.key === 'gap'}<span class="nowrap">{t('cache.recent.gap', { gap: gap(e.gap_ms), ttl: fmt.duration(e.ttl_ms) })}</span>
+      {:else if col.key === 'cost'}<Money usd={e.cost_usd_estimate} confidence="estimate" badge="seal" />
       {:else}{fmt.compact(e.rewritten_tokens)}{/if}
     {/snippet}
   </DataTable>

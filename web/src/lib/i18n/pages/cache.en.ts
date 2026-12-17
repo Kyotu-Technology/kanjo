@@ -76,6 +76,7 @@ export default {
     col_agent: 'Agent type',
     col_gap: 'Pause',
     col_tokens: 'Written again',
+    col_cost: 'Extra cost',
     gap: '{gap} (cache {ttl})',
     min_sec: '{m} min {s} s',
     kind: {

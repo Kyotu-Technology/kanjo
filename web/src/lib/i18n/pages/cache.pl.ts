@@ -94,6 +94,7 @@ const pl: typeof en = {
     col_agent: 'Typ agenta',
     col_gap: 'Przerwa',
     col_tokens: 'Zapisane ponownie',
+    col_cost: 'Dodatkowy koszt',
     gap: '{gap} (pamięć {ttl})',
     min_sec: '{m} min {s} s',
     kind: {
