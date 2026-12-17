@@ -51,6 +51,30 @@ describe('mock limits, insights, alerts and budgets', () => {
     expect(i.anomalies.map((a) => a.kind)).toEqual(expect.arrayContaining(['runaway_session', 'agent_loop']));
   });
 
+  test('keepalive figures agree with the session events and the request list', async () => {
+    const api = client();
+    const k = (await api.insights()).cache.keepalive;
+    expect(k.wakes).toBeGreaterThan(0);
+    expect(k.confirmed).toBeLessThanOrEqual(k.wakes);
+    expect(k.needed).toBeLessThanOrEqual(k.wakes);
+    expect(k.agents_instructed).toBeGreaterThan(0);
+    expect(k.turn_tokens).toBeGreaterThan(0);
+    expect(k.saved_tokens_estimate).toBeGreaterThan(0);
+    expect(k.saved_usd_estimate).toBeGreaterThan(0);
+    const sessions = await api.sessions({ from: NOW - 30 * 86_400_000, limit: 1000 });
+    let wakes = 0;
+    let last = 0;
+    for (const s of sessions.items) {
+      for (const e of (await api.session(s.id)).events) {
+        if (e.event === 'KeepaliveWake' && e.ts >= NOW - 30 * 86_400_000) (wakes++, (last = Math.max(last, e.ts)));
+      }
+    }
+    expect(wakes).toBe(k.wakes);
+    expect(last).toBe(k.last_wake_at);
+    const empty = (await client({ scenario: 'empty' }).insights()).cache.keepalive;
+    expect(empty).toMatchObject({ wakes: 0, agents_instructed: 0, turn_cost_usd: 0, last_wake_at: null });
+  });
+
   test('alerts carry link targets and budgets honour every scope', async () => {
     const api = client();
     const alerts = await api.alerts({ limit: 50 });

@@ -133,6 +133,18 @@ const pl: typeof en = {
       undo: 'W każdej chwili możesz to cofnąć.',
     },
   },
+  keepalive: {
+    title: 'Podtrzymanie pamięci podręcznej',
+    beta: 'Beta',
+    subtitle: 'Utrzymuje pamięć podręczną promptu sesji, która czeka na pracę w tle, więc następna odpowiedź nie zapisuje całej rozmowy do pamięci od nowa. Wyłączone, dopóki go nie włączysz.',
+    session: 'Główna sesja',
+    session_help: 'Dodaje hook Stop do settings.json Claude Code. Gdy sesja czeka na subagenta lub workflow, hook budzi ją na jedną krótką odpowiedź tuż przed wygaśnięciem godzinnej pamięci podręcznej. Każde wybudzenie zużywa trochę limitu. Wymaga Claude Code {version} lub nowszego.',
+    agents: 'Agenci workflow',
+    agents_help: 'Dodaje hook SubagentStart, który każe agentom workflow czekać najwyżej 240 sekund w jednym wywołaniu, i ustawia BASH_MAX_TIMEOUT_MS oraz BASH_DEFAULT_TIMEOUT_MS na 240000 w settings.json, jeśli nie ustawiłeś ich sam. Ich 5-minutowa pamięć podręczna pozostaje wtedy ciepła.',
+    note: 'Wyłączenie części usuwa dokładnie to, co dodała. Sprawdzone tylko na Linuksie.',
+    demo: 'Zmiany w ustawieniach Claude Code są wyłączone w trybie demo.',
+    failed: 'Zmiana nie została zapisana. {message}',
+  },
   retention: {
     title: 'Jak długo przechowywać dane',
     subtitle: 'Starsze dane są usuwane podczas codziennego porządkowania. Pliki Claude Code nie są nigdy ruszane.',

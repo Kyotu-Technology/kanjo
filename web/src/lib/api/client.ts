@@ -10,6 +10,7 @@ import type {
   Health,
   Heatmap,
   HookInstallRequest,
+  KeepaliveRequest,
   HookStatus,
   IngestStatus,
   Insights,
@@ -144,6 +145,7 @@ export class ApiClient {
   system = (q: QueryParams = {}) => this.request<SystemInfo>('GET', 'system', { query: q });
   installHooks = (r: HookInstallRequest) => this.request<HookStatus>('POST', 'system/hooks', { body: r });
   removeHooks = () => this.request<HookStatus>('DELETE', 'system/hooks');
+  setKeepalive = (r: KeepaliveRequest) => this.request<HookStatus>('PUT', 'system/keepalive', { body: r });
   backups = () => this.request<BackupInfo[]>('GET', 'system/backups');
   createBackup = () => this.request<BackupInfo>('POST', 'system/backup');
   purge = (r: PurgeRequest) => this.request<PurgeReport>('POST', 'system/purge', { body: r });

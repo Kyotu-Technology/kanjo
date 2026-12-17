@@ -21,6 +21,7 @@ import type {
   Granularity,
   Heatmap,
   Insights,
+  KeepaliveInsights,
   LimitPoint,
   Limits,
   LimitsDetail,
@@ -624,11 +625,64 @@ function sessionMisses(ds: Dataset, s: MockSession, recs: MockRecord[]): CacheMi
     });
 }
 
-function sessionEvents(s: MockSession, active: boolean): SessionEvent[] {
+type KeepaliveWake = { session: string; ts: number; turn: MockRecord; needed: boolean };
+type KeepaliveAgent = { session: string; ts: number };
+const NO_TOKENS = { input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 };
+
+/** Synthetic keepalive history read off the request list: some main requests that follow subagent work are the turn of a wake one minute earlier. */
+function keepaliveEvents(records: MockRecord[]): { wakes: KeepaliveWake[]; agents: KeepaliveAgent[] } {
+  const bySession = new Map<string, MockRecord[]>();
+  for (const r of records) bySession.set(r.session, [...(bySession.get(r.session) ?? []), r]);
+  const wakes: KeepaliveWake[] = [];
+  const agents: KeepaliveAgent[] = [];
+  for (const [session, recs] of bySession) {
+    const sorted = [...recs].sort((a, b) => a.ts - b.ts);
+    const main = sorted.filter((r) => r.agent === null);
+    for (let i = 1; i < main.length; i++) {
+      const rand = seeded(`keepalive-${main[i].id}`);
+      const afterAgent = sorted.some((r) => r.agent !== null && r.ts > main[i - 1].ts && r.ts < main[i].ts);
+      if (!afterAgent || rand() >= 0.1) continue;
+      wakes.push({ session, ts: main[i].ts - 60_000, turn: main[i], needed: rand() < 0.6 });
+    }
+    if (seeded(`keepalive-agents-${session}`)() >= 0.4) continue;
+    const seen = new Set<string>();
+    for (const r of sorted) if (r.agent !== null && !seen.has(r.agent)) (seen.add(r.agent), agents.push({ session, ts: r.ts - 1_000 }));
+  }
+  return { wakes, agents };
+}
+
+function keepaliveInsights(records: MockRecord[], from: number): KeepaliveInsights {
+  const { wakes: all, agents } = keepaliveEvents(records);
+  const wakes = all.filter((w) => w.ts >= from);
+  const needed = wakes.filter((w) => w.needed);
+  const sumOrNull = (xs: (number | null)[]) => (xs.some((x) => x === null) ? null : xs.reduce<number>((a, x) => a + (x ?? 0), 0));
+  const saved = (w: KeepaliveWake) => {
+    const n = w.turn.tokens.cache_read;
+    const write = costOf(w.turn.model, { ...NO_TOKENS, cache_write_1h: n });
+    const read = costOf(w.turn.model, { ...NO_TOKENS, cache_read: n });
+    return write === null || read === null ? null : write - read;
+  };
+  return {
+    wakes: wakes.length,
+    confirmed: wakes.filter((w) => w.turn.tokens.cache_read > w.turn.tokens.cache_write_5m + w.turn.tokens.cache_write_1h).length,
+    needed: needed.length,
+    turn_tokens: wakes.reduce((a, w) => a + totalTokens(w.turn.tokens), 0),
+    turn_cost_usd: sumOrNull(wakes.map((w) => w.turn.cost)),
+    saved_tokens_estimate: needed.reduce((a, w) => a + w.turn.tokens.cache_read, 0),
+    saved_usd_estimate: sumOrNull(needed.map(saved)),
+    agents_instructed: agents.filter((a) => a.ts >= from).length,
+    last_wake_at: wakes.length ? Math.max(...wakes.map((w) => w.ts)) : null,
+  };
+}
+
+function sessionEvents(ds: Dataset, s: MockSession, active: boolean): SessionEvent[] {
   const rand = seeded(`events-${s.id}`);
   const events: SessionEvent[] = [{ ts: s.started, event: 'SessionStart', source: rand() < 0.75 ? 'startup' : 'resume' }];
   for (let ts = s.started + 18 * 60_000; ts < s.last - 4 * 60_000; ts += Math.round((14 + rand() * 30) * 60_000)) events.push({ ts, event: 'Stop', source: null });
   if (!active) events.push({ ts: s.last, event: 'SessionEnd', source: rand() < 0.7 ? 'prompt_input_exit' : 'clear' });
+  const ka = keepaliveEvents(ds.records.filter((r) => r.session === s.id));
+  for (const w of ka.wakes) events.push({ ts: w.ts, event: 'KeepaliveWake', source: null });
+  for (const a of ka.agents) events.push({ ts: a.ts, event: 'KeepaliveAgent', source: null });
   return events;
 }
 
@@ -685,7 +739,7 @@ export function sessionDetail(ds: Dataset, id: string): SessionDetail | undefine
         }
       : null,
     cache_misses: misses,
-    events: sessionEvents(s, summary.is_active),
+    events: sessionEvents(ds, s, summary.is_active),
     burn: { usd_per_hour: u.cost_usd, tokens_per_min: totalTokens(u.tokens) / 60, window_minutes: 60, active: lastHour.length > 0 },
   };
 }
@@ -997,6 +1051,7 @@ export function insights(ds: Dataset): Insights {
       : [],
     recent_misses: recent.length ? cacheMisses(ds) : [],
     breakers: recent.length ? cacheBreakers(ds) : [],
+    keepalive: keepaliveInsights(ds.records, now - 30 * DAY),
   };
   const opusShort = recent.filter((r) => r.model === 'claude-opus-4-5' && r.agent === null && r.tokens.output < 4000);
   const current = opusShort.reduce((a, r) => a + (r.cost ?? 0), 0);

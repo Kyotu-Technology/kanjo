@@ -418,6 +418,8 @@ export function createDataset(opts: DatasetOptions = {}): Dataset {
     session_hooks_installed: connected,
     last_statusline_at: connected ? now - 40_000 : null,
     service_installed: connected,
+    keepalive_installed: connected,
+    keepalive_agents_installed: connected,
   };
 
   const weeklyResetsAt = startOfDay(now + 4 * DAY) + 9 * HOUR;

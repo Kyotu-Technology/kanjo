@@ -86,6 +86,18 @@ describe('mock system and settings', () => {
     await expect(api.settings()).rejects.toMatchObject({ code: 'unauthorized', status: 401 });
   });
 
+  test('keepalive sets the desired state of both parts, is audited and goes with disconnecting', async () => {
+    const { api } = client();
+    const off = await api.setKeepalive({ session: false, agents: true });
+    expect(off).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: true, session_hooks_installed: true });
+    expect((await api.system()).hooks.keepalive_agents_installed).toBe(true);
+    expect((await api.audit()).items[0]).toMatchObject({ action: 'keepalive.set', detail: { session: false, agents: true } });
+    await api.setKeepalive({ session: true, agents: true });
+    await api.installHooks({ statusline: true, session_hooks: true, service: false });
+    expect((await api.system()).hooks.keepalive_installed).toBe(true);
+    expect(await api.removeHooks()).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: false });
+  });
+
   test('the demo scenario reports demo mode and refuses to change Claude Code settings, as kanjo demo does', async () => {
     const { api } = client({ scenario: 'demo' });
     expect((await api.health()).demo).toBe(true);
@@ -95,6 +107,7 @@ describe('mock system and settings', () => {
     expect((await api.settings()).onboarding_done).toBe(false);
     await expect(api.installHooks({ statusline: true, session_hooks: true, service: false })).rejects.toMatchObject({ code: 'disabled', status: 403 });
     await expect(api.removeHooks()).rejects.toMatchObject({ code: 'disabled', status: 403 });
+    await expect(api.setKeepalive({ session: true, agents: false })).rejects.toMatchObject({ code: 'disabled', status: 403 });
     expect((await client().api.system()).demo).toBe(false);
   });
 });

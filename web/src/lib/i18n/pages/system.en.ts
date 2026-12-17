@@ -236,6 +236,7 @@ export default {
       service_uninstall: 'Removed the background service',
       retention_apply: 'Daily cleanup',
       token_rotate: 'Replaced the access token',
+      keepalive_set: 'Changed the cache keepalive',
     },
   },
 };
