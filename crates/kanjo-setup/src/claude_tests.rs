@@ -426,6 +426,14 @@ fn keepalive_keeps_env_values_the_user_set() {
     let e = env(Some("{\n  \"env\": {}\n}\n"));
     keepalive(&e, false, false, None).unwrap();
     assert_eq!(json_of(&e)["env"], json!({}), "an env object that was empty already stays");
+
+    let own = "{\n  \"env\": {\n    \"BASH_MAX_TIMEOUT_MS\": \"240000\"\n  }\n}\n";
+    let e = env(Some(own));
+    keepalive(&e, true, false, Some("2.1.348")).unwrap();
+    keepalive(&e, false, false, None).unwrap();
+    let mut cfg = Config::default();
+    uninstall(&e, &mut cfg, EXE);
+    assert_eq!(text(&e), own, "without the agents hook the env keys are the user's");
 }
 
 #[test]

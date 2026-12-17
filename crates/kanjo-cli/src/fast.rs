@@ -136,14 +136,7 @@ struct KeepaliveInput {
     session_id: Option<serde_json::Value>,
     cwd: Option<serde_json::Value>,
     agent_type: Option<serde_json::Value>,
-    background_tasks: Option<Vec<BackgroundTask>>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct BackgroundTask {
-    #[serde(rename = "type")]
-    kind: Option<serde_json::Value>,
+    background_tasks: Option<serde_json::Value>,
 }
 
 fn valid_session_id(id: &str) -> bool {
@@ -151,7 +144,8 @@ fn valid_session_id(id: &str) -> bool {
 }
 
 fn waits_on_agents(input: &KeepaliveInput) -> bool {
-    input.background_tasks.iter().flatten().filter_map(|t| text(&t.kind)).any(|k| k.contains("subagent") || k.contains("workflow"))
+    let tasks = input.background_tasks.as_ref().and_then(serde_json::Value::as_array);
+    tasks.into_iter().flatten().filter_map(|t| t.get("type")?.as_str()).any(|k| k.contains("subagent") || k.contains("workflow"))
 }
 
 fn keepalive_delay() -> Duration {

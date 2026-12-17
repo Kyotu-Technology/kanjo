@@ -484,8 +484,7 @@ pub fn uninstall_with(paths: &Paths, config: &mut Config, exe: &Path, now_ms: i6
         remove_handlers(&mut doc.root, ev, HOOK_ARG, Some(exe));
     }
     remove_handlers(&mut doc.root, "Stop", KEEPALIVE_ARG, Some(exe));
-    remove_handlers(&mut doc.root, "SubagentStart", KEEPALIVE_AGENT_ARG, Some(exe));
-    remove_keepalive_env(&mut doc.root);
+    remove_keepalive_agents(&mut doc.root, Some(exe));
 
     let (changed, created, backup) = if doc.original.is_some() { doc.save(now_ms)? } else { (false, false, None) };
     if config.statusline.chain_command.is_some() {
@@ -539,8 +538,13 @@ fn put_group(root: &mut Map<String, Value>, event: &str, arg: &str, group: Value
     Ok(())
 }
 
-/// Removes each keepalive `env` key holding exactly Kanjo's value, and `env` when that left it empty.
-fn remove_keepalive_env(root: &mut Map<String, Value>) {
+/// Removes the agents part: the SubagentStart hook and, only when that hook
+/// was there, each keepalive `env` key holding exactly Kanjo's value.
+fn remove_keepalive_agents(root: &mut Map<String, Value>, exe: Option<&Path>) {
+    if !handler_present(root, "SubagentStart", KEEPALIVE_AGENT_ARG, exe) {
+        return;
+    }
+    remove_handlers(root, "SubagentStart", KEEPALIVE_AGENT_ARG, exe);
     let Some(Value::Object(env)) = root.get_mut("env") else {
         return;
     };
@@ -602,8 +606,7 @@ pub fn set_keepalive_with(
             env.entry(key).or_insert_with(|| json!(KEEPALIVE_ENV_VALUE));
         }
     } else {
-        remove_handlers(&mut doc.root, "SubagentStart", KEEPALIVE_AGENT_ARG, ex);
-        remove_keepalive_env(&mut doc.root);
+        remove_keepalive_agents(&mut doc.root, ex);
     }
 
     let (changed, created, backup) = if doc.original.is_none() && doc.root.is_empty() { (false, false, None) } else { doc.save(now_ms)? };

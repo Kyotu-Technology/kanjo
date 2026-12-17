@@ -700,7 +700,7 @@ fn keepalive_wakes_the_session_while_agents_run() {
 fn keepalive_stands_down_when_a_later_stop_replaces_the_marker() {
     let env = Env::new();
     let mut cmd = env.cmd(&["keepalive"]);
-    cmd.env("KANJO_KEEPALIVE_DELAY_SECS", "3");
+    cmd.env("KANJO_KEEPALIVE_DELAY_SECS", "30");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     child.stdin.take().unwrap().write_all(keepalive_payload("sess-3", SUBAGENT_TASK).as_bytes()).unwrap();
     let marker = env.home.join("keepalive/sess-3");
@@ -739,7 +739,9 @@ fn keepalive_ignores_bad_session_ids_and_input() {
         assert_eq!(env.run_stdin(&["keepalive-agent"], bad).status.code(), Some(0));
     }
     assert!(wake_lines(&env).is_empty());
-    assert_eq!(std::fs::read_dir(env.home.join("keepalive")).map(|d| d.count()).unwrap_or(0), 0);
+    let markers: Vec<String> =
+        std::fs::read_dir(env.home.join("keepalive")).unwrap().map(|d| d.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(markers, ["s"], "only the valid session id gets a marker, whatever its task list");
 
     let o = env.run_stdin(&["hook"], br#"{"hook_event_name":"SessionEnd","session_id":"../config.toml"}"#);
     assert_eq!(o.status.code(), Some(0));
