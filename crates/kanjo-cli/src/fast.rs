@@ -13,7 +13,8 @@ use kanjo_core::pricing::PriceTable;
 use kanjo_core::spool::{self, HookRecord, SpoolRecord};
 use kanjo_core::statusline::{StatuslineInput, StatuslineRecord};
 use kanjo_setup::statusline::{render, render_cache, run_chain, RenderOptions};
-use serde::{Deserialize, Serialize};
+use serde::de::{IgnoredAny, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -109,6 +110,15 @@ fn text(v: &Option<serde_json::Value>) -> Option<String> {
     }
 }
 
+/// What a Stop payload says the session still waits for. Only whether each
+/// array has entries matters; the entries hold commands and prompts and are skipped unread.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct WaitsInput {
+    background_tasks: Vec<IgnoredAny>,
+    session_crons: Vec<IgnoredAny>,
+}
+
 fn model_id(v: &Option<serde_json::Value>) -> Option<String> {
     match v {
         Some(serde_json::Value::Object(m)) => text(&m.get("id").cloned()),
@@ -134,6 +144,17 @@ pub fn hook(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
     };
     if record.event == "SessionEnd" && valid_session_id(&record.session_id) {
         let _ = std::fs::remove_file(paths.keepalive_dir().join(&record.session_id));
+    }
+    // Tells the cache guard that Claude Code will send the next prompt itself: a task report or a scheduled prompt.
+    let dir = paths.cache_state_dir();
+    if let Some(waiting) = cache_state::waiting_file(&dir, &record.session_id) {
+        let waits = record.event == "Stop"
+            && serde_json::from_slice::<WaitsInput>(&input).is_ok_and(|w| !w.background_tasks.is_empty() || !w.session_crons.is_empty());
+        if waits {
+            let _ = kanjo_core::paths::create_private_dir(&dir).and_then(|_| kanjo_core::paths::write_private_atomic(&waiting, b""));
+        } else {
+            let _ = std::fs::remove_file(&waiting);
+        }
     }
     let _ = spool::append(&paths.spool_dir(), now, &SpoolRecord::Hook(record));
     ExitCode::SUCCESS
@@ -263,12 +284,33 @@ pub fn keepalive_agent(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> Ex
 const GUARD_MIN_TOKENS: i64 = 50_000;
 const GUARD_CONFIRM_MS: i64 = 120_000;
 
-/// The only fields of a UserPromptSubmit payload Kanjo reads; the prompt text is skipped unread.
+/// How the messages Claude Code writes itself start: a finished background task, a message from another session, a channel message.
+const OWN_MESSAGE_TAGS: [&str; 3] = ["task-notification", "cross-session-message", "channel"];
+
+/// Whether a prompt starts with one of `OWN_MESSAGE_TAGS`. Only this answer leaves the parser, never the text.
+fn own_message<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    struct Start;
+    impl Visitor<'_> for Start {
+        type Value = bool;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a string")
+        }
+        fn visit_str<E>(self, s: &str) -> Result<bool, E> {
+            let rest = s.trim_start().strip_prefix('<');
+            Ok(OWN_MESSAGE_TAGS.iter().any(|t| rest.and_then(|r| r.strip_prefix(t)).is_some_and(|r| r.starts_with(['>', ' ', '\n']))))
+        }
+    }
+    d.deserialize_str(Start)
+}
+
+/// The only fields of a UserPromptSubmit payload Kanjo reads. Of the prompt it keeps one bit: whether Claude Code wrote it.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct GuardInput {
     hook_event_name: Option<serde_json::Value>,
     session_id: Option<serde_json::Value>,
+    #[serde(rename = "prompt", deserialize_with = "own_message")]
+    own_message: bool,
 }
 
 /// The cache expiry a prompt was blocked for, when, and whether a resend confirmed it.
@@ -309,7 +351,10 @@ fn guard_reason(lang: Lang, state: &CacheState, tokens: i64, now: i64) -> String
 /// UserPromptSubmit hook (beta): blocks a prompt that would rebuild an expired
 /// prompt cache of at least `GUARD_MIN_TOKENS` tokens, once per expiry. The
 /// same prompt sent again within `GUARD_CONFIRM_MS` passes and confirms the
-/// expiry. Reads the state `kanjo statusline` left; never reads the prompt.
+/// expiry. A message Claude Code wrote itself is never held, nor is a prompt
+/// of a session whose last turn ended with background work or a scheduled
+/// prompt pending: nobody is there to send those again. Reads the state
+/// `kanjo statusline` and `kanjo hook` left; of the prompt, only its start.
 pub fn cache_guard(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
     std::panic::set_hook(Box::new(|_| std::process::exit(0)));
     let Ok(g) = serde_json::from_slice::<GuardInput>(&read_stdin()) else { return ExitCode::SUCCESS };
@@ -338,6 +383,10 @@ pub fn cache_guard(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCo
             return ExitCode::SUCCESS;
         }
         _ => {}
+    }
+    if g.own_message || cache_state::waiting_file(&dir, &session_id).is_some_and(|w| w.exists()) {
+        write_marker(&dir, &path, &GuardMarker { expires_at: state.expires_at, blocked_at: now, confirmed: true });
+        return ExitCode::SUCCESS;
     }
     if !write_marker(&dir, &path, &GuardMarker { expires_at: state.expires_at, blocked_at: now, confirmed: false }) {
         return ExitCode::SUCCESS;
