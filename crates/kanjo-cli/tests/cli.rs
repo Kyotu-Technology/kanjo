@@ -456,7 +456,9 @@ fn cache_guard_never_writes_the_prompt_text() {
     let input = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "sess-1", "prompt": format!("fix {secret}")});
     let outputs: Vec<Output> = (0..3).map(|_| env.run_stdin(&["cache-guard"], input.to_string().as_bytes())).collect();
     assert!(!outputs[0].stdout.is_empty() && outputs[1].stdout.is_empty(), "blocked, then confirmed");
-    let own = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "sess-1", "prompt": format!("<task-notification>{secret}")});
+    payload["session_id"] = "sess-own".into();
+    ok(&env.run_stdin(&["statusline"], payload.to_string().as_bytes()));
+    let own = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "sess-own", "prompt": format!("<task-notification>{secret}")});
     let stop = serde_json::json!({
         "hook_event_name": "Stop",
         "session_id": "sess-1",
@@ -470,7 +472,11 @@ fn cache_guard_never_writes_the_prompt_text() {
     }
     let mut files = Vec::new();
     files_under(&env.root, &mut files);
-    assert!(files.iter().any(|f| f.ends_with("sess-1.confirm")) && files.iter().any(|f| f.ends_with("sess-1.waiting")));
+    assert!(
+        files.iter().any(|f| f.ends_with("sess-1.confirm"))
+            && files.iter().any(|f| f.ends_with("sess-own.confirm"))
+            && files.iter().any(|f| f.ends_with("sess-1.waiting"))
+    );
     for f in files {
         let bytes = std::fs::read(&f).unwrap();
         assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()), "{} holds the prompt", f.display());
