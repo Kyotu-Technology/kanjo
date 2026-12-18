@@ -142,7 +142,7 @@ const pl: typeof en = {
     agents: 'Agenci workflow',
     agents_help: 'Dodaje hook SubagentStart, który każe agentom workflow czekać najwyżej 240 sekund w jednym wywołaniu, i ustawia BASH_MAX_TIMEOUT_MS oraz BASH_DEFAULT_TIMEOUT_MS na 240000 w settings.json, jeśli nie ustawiłeś ich sam. Ich 5-minutowa pamięć podręczna pozostaje wtedy ciepła.',
     guard: 'Potwierdzenie przy wygasłej pamięci (beta)',
-    guard_help: 'Dodaje hook UserPromptSubmit. Gdy pamięć podręczna sesji wygasła, a wysłanie kolejnego promptu zapisałoby do niej od nowa dużą rozmowę, prompt jest raz wstrzymywany i widzisz, ile by to kosztowało. Wyślij go ponownie w ciągu 2 minut, aby kontynuować. Wiadomości, które Claude Code wysyła sam, na przykład raport zadania w tle, nie są wstrzymywane. Hook sprawdza początek promptu tylko po to, żeby je rozpoznać, i niczego z niego nie zapisuje.',
+    guard_help: 'Dodaje hook UserPromptSubmit. Gdy pamięć podręczna sesji wygasła, a wysłanie kolejnego promptu zapisałoby do niej od nowa dużą rozmowę, prompt jest raz wstrzymywany i widzisz, ile by to kosztowało. Wyślij go ponownie w ciągu 2 minut, aby kontynuować. Wiadomości, które Claude Code wysyła sam, na przykład raport zadania w tle, nie są wstrzymywane, a gdy trwa praca w tle albo czeka zaplanowany prompt, nic nie jest wstrzymywane. Hook sprawdza początek promptu tylko po to, żeby je rozpoznać, i niczego z niego nie zapisuje.',
     note: 'Wyłączenie części usuwa to, co dodała, a także limit czasu BASH równy dokładnie 240000, nawet jeśli ustawiłeś go sam. Sprawdzone tylko na Linuksie.',
     demo: 'Zmiany w ustawieniach Claude Code są wyłączone w trybie demo.',
     failed: 'Zmiana nie została zapisana. {message}',

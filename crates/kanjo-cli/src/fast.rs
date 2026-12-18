@@ -110,13 +110,24 @@ fn text(v: &Option<serde_json::Value>) -> Option<String> {
     }
 }
 
-/// What a Stop payload says the session still waits for. Only whether each
-/// array has entries matters; the entries hold commands and prompts and are skipped unread.
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct WaitsInput {
+struct TasksInput {
     background_tasks: Vec<IgnoredAny>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct CronsInput {
     session_crons: Vec<IgnoredAny>,
+}
+
+/// Whether a Stop payload lists background tasks or scheduled prompts. The entries
+/// hold commands and prompts and are skipped unread; each array is read on its own,
+/// so one of another type does not hide the other.
+fn waits(input: &[u8]) -> bool {
+    serde_json::from_slice::<TasksInput>(input).is_ok_and(|t| !t.background_tasks.is_empty())
+        || serde_json::from_slice::<CronsInput>(input).is_ok_and(|c| !c.session_crons.is_empty())
 }
 
 fn model_id(v: &Option<serde_json::Value>) -> Option<String> {
@@ -148,11 +159,9 @@ pub fn hook(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
     // Tells the cache guard that Claude Code will send the next prompt itself: a task report or a scheduled prompt.
     let dir = paths.cache_state_dir();
     if let Some(waiting) = cache_state::waiting_file(&dir, &record.session_id) {
-        let waits = record.event == "Stop"
-            && serde_json::from_slice::<WaitsInput>(&input).is_ok_and(|w| !w.background_tasks.is_empty() || !w.session_crons.is_empty());
-        if waits {
+        if record.event == "Stop" && waits(&input) {
             let _ = kanjo_core::paths::create_private_dir(&dir).and_then(|_| kanjo_core::paths::write_private_atomic(&waiting, b""));
-        } else {
+        } else if record.source.as_deref() != Some("compact") {
             let _ = std::fs::remove_file(&waiting);
         }
     }
@@ -303,12 +312,18 @@ fn own_message<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     d.deserialize_str(Start)
 }
 
-/// The only fields of a UserPromptSubmit payload Kanjo reads. Of the prompt it keeps one bit: whether Claude Code wrote it.
+/// The only fields of a UserPromptSubmit payload Kanjo reads, beside the one bit of `PromptInput`.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct GuardInput {
     hook_event_name: Option<serde_json::Value>,
     session_id: Option<serde_json::Value>,
+}
+
+/// Read apart from `GuardInput`, so a prompt of another shape counts as typed and is still held.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct PromptInput {
     #[serde(rename = "prompt", deserialize_with = "own_message")]
     own_message: bool,
 }
@@ -357,7 +372,8 @@ fn guard_reason(lang: Lang, state: &CacheState, tokens: i64, now: i64) -> String
 /// `kanjo statusline` and `kanjo hook` left; of the prompt, only its start.
 pub fn cache_guard(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
     std::panic::set_hook(Box::new(|_| std::process::exit(0)));
-    let Ok(g) = serde_json::from_slice::<GuardInput>(&read_stdin()) else { return ExitCode::SUCCESS };
+    let input = read_stdin();
+    let Ok(g) = serde_json::from_slice::<GuardInput>(&input) else { return ExitCode::SUCCESS };
     if text(&g.hook_event_name).is_some_and(|e| e != "UserPromptSubmit") {
         return ExitCode::SUCCESS;
     }
@@ -384,7 +400,8 @@ pub fn cache_guard(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCo
         }
         _ => {}
     }
-    if g.own_message || cache_state::waiting_file(&dir, &session_id).is_some_and(|w| w.exists()) {
+    let own_message = serde_json::from_slice::<PromptInput>(&input).is_ok_and(|p| p.own_message);
+    if own_message || cache_state::waiting_file(&dir, &session_id).is_some_and(|w| w.exists()) {
         write_marker(&dir, &path, &GuardMarker { expires_at: state.expires_at, blocked_at: now, confirmed: true });
         return ExitCode::SUCCESS;
     }

@@ -405,6 +405,9 @@ fn cache_guard_lets_claude_codes_own_messages_and_waiting_sessions_through() {
         assert!(waiting(sid), "{sid}");
         assert!(!held(sid, "tick"), "{sid}");
     }
+    let compact = serde_json::json!({"hook_event_name": "SessionStart", "session_id": "wait-cron", "source": "compact"});
+    ok(&env.run_stdin(&["hook"], compact.to_string().as_bytes()));
+    assert!(waiting("wait-cron"), "compaction keeps the scheduled prompts, so the file stays");
     for event in ["Stop", "SessionStart", "SessionEnd"] {
         let sid = format!("cleared-{event}");
         seed(&sid);
@@ -417,9 +420,19 @@ fn cache_guard_lets_claude_codes_own_messages_and_waiting_sessions_through() {
     seed("odd");
     hook("odd", "Stop", Value::Null, "soon".into());
     hook("../odd", "Stop", task(), none());
-    assert!(!waiting("odd") && held("odd", "hello"), "arrays of another type count as nothing pending");
-    let o = env.run_stdin(&["cache-guard"], br#"{"hook_event_name":"UserPromptSubmit","session_id":"odd","prompt":7}"#);
-    assert!(o.status.success() && o.stdout.is_empty());
+    assert!(!waiting("odd") && !env.home.join("odd.waiting").exists(), "arrays of another type count as nothing pending");
+    hook("odd", "Stop", Value::Null, cron());
+    assert!(waiting("odd"), "one array of another type does not hide the other");
+    hook("odd", "Stop", task(), Value::Null);
+    assert!(waiting("odd"));
+    let lone_surrogate = format!("\"cut {}ud83d\"", '\\');
+    for (i, prompt) in ["7", "null", r#"["x"]"#, lone_surrogate.as_str()].iter().enumerate() {
+        let sid = format!("shape-{i}");
+        seed(&sid);
+        let input = format!(r#"{{"hook_event_name":"UserPromptSubmit","session_id":"{sid}","prompt":{prompt}}}"#);
+        let o = env.run_stdin(&["cache-guard"], input.as_bytes());
+        assert!(o.status.success() && !o.stdout.is_empty(), "a prompt of another shape is held like a typed one: {prompt}");
+    }
 }
 
 fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
