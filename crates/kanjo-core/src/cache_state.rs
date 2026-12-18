@@ -1,6 +1,8 @@
 //! Per-session prompt cache state that `kanjo statusline` leaves for the
 //! cache guard hook, one small JSON file per session in
-//! `Paths::cache_state_dir`. Holds figures only, never prompt text.
+//! `Paths::cache_state_dir`, beside the guard's own marker and the empty
+//! file `kanjo hook` keeps while the session waits on background work.
+//! Holds figures only, never prompt text.
 
 use crate::paths::{create_private_dir, write_private_atomic};
 use crate::statusline::StatuslineRecord;
@@ -51,6 +53,11 @@ pub fn state_file(dir: &Path, session_id: &str) -> Option<PathBuf> {
 /// The cache guard's confirmation marker of `session_id` in `dir`; `None` for an invalid session id.
 pub fn confirm_file(dir: &Path, session_id: &str) -> Option<PathBuf> {
     valid_session_id(session_id).then(|| dir.join(format!("{session_id}.confirm")))
+}
+
+/// The empty file `kanjo hook` keeps in `dir` while `session_id` waits on background work or a scheduled prompt; `None` for an invalid session id.
+pub fn waiting_file(dir: &Path, session_id: &str) -> Option<PathBuf> {
+    valid_session_id(session_id).then(|| dir.join(format!("{session_id}.waiting")))
 }
 
 /// The stored state of `session_id`; `None` when missing, unreadable or invalid.
@@ -110,9 +117,11 @@ mod tests {
         for bad in ["", "../x", "a/b", "a.b", "a b", &"x".repeat(129)] {
             assert!(!valid_session_id(bad), "{bad:?}");
             assert!(state_file(Path::new("/d"), bad).is_none());
+            assert!(waiting_file(Path::new("/d"), bad).is_none());
         }
         assert_eq!(state_file(Path::new("/d"), "s1"), Some(PathBuf::from("/d/s1.json")));
         assert_eq!(confirm_file(Path::new("/d"), "s1"), Some(PathBuf::from("/d/s1.confirm")));
+        assert_eq!(waiting_file(Path::new("/d"), "s1"), Some(PathBuf::from("/d/s1.waiting")));
     }
 
     #[test]

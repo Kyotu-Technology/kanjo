@@ -357,6 +357,84 @@ fn cache_guard_asks_once_per_expiry_before_a_prompt_rebuilds_the_cache() {
     }
 }
 
+#[test]
+fn cache_guard_lets_claude_codes_own_messages_and_waiting_sessions_through() {
+    let env = Env::new();
+    let seed = |sid: &str| {
+        let mut payload: Value = serde_json::from_str(PAYLOAD).unwrap();
+        payload["session_id"] = sid.into();
+        payload["prompt_cache"] = serde_json::json!({"ttl": "1h", "expires_at": 1738429200, "recache_tokens_if_cold": 123_456});
+        ok(&env.run_stdin(&["statusline"], payload.to_string().as_bytes()));
+    };
+    let held = |sid: &str, prompt: &str| {
+        let input = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": prompt});
+        let o = env.run_stdin(&["cache-guard"], input.to_string().as_bytes());
+        assert!(o.status.success());
+        !o.stdout.is_empty()
+    };
+    let hook = |sid: &str, event: &str, tasks: Value, crons: Value| {
+        let input = serde_json::json!({"hook_event_name": event, "session_id": sid, "background_tasks": tasks, "session_crons": crons});
+        ok(&env.run_stdin(&["hook"], input.to_string().as_bytes()));
+    };
+    let task = || serde_json::json!([{"id": "t1", "type": "shell", "status": "running", "command": "sleep 20"}]);
+    let cron = || serde_json::json!([{"id": "c1", "schedule": "*/1 * * * *", "recurring": true, "prompt": "tick"}]);
+    let none = || serde_json::json!([]);
+    let waiting = |sid: &str| env.home.join("cache-state").join(format!("{sid}.waiting")).exists();
+
+    let own = [
+        "<task-notification>\n<task-id>t1</task-id>\n<status>completed</status>",
+        "<cross-session-message from=\"uds:/run/x.sock\" from-name=\"peer\">ping</cross-session-message>",
+        "\n  <channel source=\"panel\">hello</channel>",
+    ];
+    for (i, prompt) in own.iter().enumerate() {
+        let sid = format!("own-{i}");
+        seed(&sid);
+        assert!(!held(&sid, prompt), "{prompt}");
+        assert!(!held(&sid, "hello"), "the turn of {prompt} rebuilds the cache, so the next prompt passes");
+    }
+    let typed = ["<task-notifications>", "task-notification", "see <task-notification>", "<channels>", "<channel", ""];
+    for (i, prompt) in typed.iter().enumerate() {
+        let sid = format!("typed-{i}");
+        seed(&sid);
+        assert!(held(&sid, prompt), "{prompt:?}");
+    }
+
+    for (sid, tasks, crons) in [("wait-task", task(), none()), ("wait-cron", none(), cron())] {
+        seed(sid);
+        hook(sid, "Stop", tasks, crons);
+        assert!(waiting(sid), "{sid}");
+        assert!(!held(sid, "tick"), "{sid}");
+    }
+    let compact = serde_json::json!({"hook_event_name": "SessionStart", "session_id": "wait-cron", "source": "compact"});
+    ok(&env.run_stdin(&["hook"], compact.to_string().as_bytes()));
+    assert!(waiting("wait-cron"), "compaction keeps the scheduled prompts, so the file stays");
+    for event in ["Stop", "SessionStart", "SessionEnd"] {
+        let sid = format!("cleared-{event}");
+        seed(&sid);
+        hook(&sid, "Stop", task(), cron());
+        assert!(waiting(&sid));
+        hook(&sid, event, none(), none());
+        assert!(!waiting(&sid), "{event} with nothing pending clears the file");
+        assert!(held(&sid, "hello"), "{event}");
+    }
+    seed("odd");
+    hook("odd", "Stop", Value::Null, "soon".into());
+    hook("../odd", "Stop", task(), none());
+    assert!(!waiting("odd") && !env.home.join("odd.waiting").exists(), "arrays of another type count as nothing pending");
+    hook("odd", "Stop", Value::Null, cron());
+    assert!(waiting("odd"), "one array of another type does not hide the other");
+    hook("odd", "Stop", task(), Value::Null);
+    assert!(waiting("odd"));
+    let lone_surrogate = format!("\"cut {}ud83d\"", '\\');
+    for (i, prompt) in ["7", "null", r#"["x"]"#, lone_surrogate.as_str()].iter().enumerate() {
+        let sid = format!("shape-{i}");
+        seed(&sid);
+        let input = format!(r#"{{"hook_event_name":"UserPromptSubmit","session_id":"{sid}","prompt":{prompt}}}"#);
+        let o = env.run_stdin(&["cache-guard"], input.as_bytes());
+        assert!(o.status.success() && !o.stdout.is_empty(), "a prompt of another shape is held like a typed one: {prompt}");
+    }
+}
+
 fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
@@ -378,12 +456,27 @@ fn cache_guard_never_writes_the_prompt_text() {
     let input = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "sess-1", "prompt": format!("fix {secret}")});
     let outputs: Vec<Output> = (0..3).map(|_| env.run_stdin(&["cache-guard"], input.to_string().as_bytes())).collect();
     assert!(!outputs[0].stdout.is_empty() && outputs[1].stdout.is_empty(), "blocked, then confirmed");
+    payload["session_id"] = "sess-own".into();
+    ok(&env.run_stdin(&["statusline"], payload.to_string().as_bytes()));
+    let own = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "sess-own", "prompt": format!("<task-notification>{secret}")});
+    let stop = serde_json::json!({
+        "hook_event_name": "Stop",
+        "session_id": "sess-1",
+        "last_assistant_message": secret,
+        "background_tasks": [{"id": "t1", "type": "shell", "status": "running", "description": secret, "command": secret}],
+        "session_crons": [{"id": "c1", "schedule": "* * * * *", "recurring": true, "prompt": secret}],
+    });
+    let outputs = [env.run_stdin(&["cache-guard"], own.to_string().as_bytes()), env.run_stdin(&["hook"], stop.to_string().as_bytes())];
     for o in &outputs {
         assert!(!text(&o.stdout).contains(secret) && !text(&o.stderr).contains(secret));
     }
     let mut files = Vec::new();
     files_under(&env.root, &mut files);
-    assert!(files.iter().any(|f| f.ends_with("sess-1.confirm")));
+    assert!(
+        files.iter().any(|f| f.ends_with("sess-1.confirm"))
+            && files.iter().any(|f| f.ends_with("sess-own.confirm"))
+            && files.iter().any(|f| f.ends_with("sess-1.waiting"))
+    );
     for f in files {
         let bytes = std::fs::read(&f).unwrap();
         assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()), "{} holds the prompt", f.display());
