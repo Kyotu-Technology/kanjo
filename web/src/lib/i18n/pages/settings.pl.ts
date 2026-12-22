@@ -140,7 +140,7 @@ const pl: typeof en = {
     session: 'Główna sesja',
     session_help: 'Dodaje do settings.json Claude Code czekający hook Stop oraz hooki UserPromptSubmit, StopFailure i Interrupt, które mówią mu, kiedy trwa tura. Gdy sesja czeka na subagenta lub workflow, Kanjo budzi ją na jedną krótką odpowiedź tuż przed wygaśnięciem godzinnej pamięci podręcznej. Każde wybudzenie zużywa trochę limitu. Wymaga Claude Code {version} lub nowszego.',
     agents: 'Agenci workflow',
-    agents_help: 'Dodaje hook SubagentStart, który każe agentom workflow czekać najwyżej 240 sekund w jednym wywołaniu, i ustawia BASH_MAX_TIMEOUT_MS oraz BASH_DEFAULT_TIMEOUT_MS na 240000 w settings.json, jeśli nie ustawiłeś ich sam. Ich 5-minutowa pamięć podręczna pozostaje wtedy ciepła.',
+    agents_help: 'Dodaje hook SubagentStart, który każe agentom workflow czekać najwyżej 240 sekund w jednej odpowiedzi, i ustawia BASH_MAX_TIMEOUT_MS oraz BASH_DEFAULT_TIMEOUT_MS na 240000 w settings.json, jeśli nie ustawiłeś ich sam. Ich 5-minutowa pamięć podręczna pozostaje wtedy ciepła.',
     warm: 'Podtrzymanie cache bezczynnej sesji',
     warm_help: 'Podtrzymuje pamięć podręczną bezczynnej sesji nawet do 12 godzin od jej ostatniej tury, żeby po powrocie nie zapisywać całej rozmowy od nowa. Co 50 minut sesja jest budzona na krótką turę modelu, która zużywa trochę limitu i działa z uprawnieniami sesji. Używa tych samych hooków co przełącznik głównej sesji. Wymaga Claude Code {version} lub nowszego, paska stanu Kanjo i godzinnej pamięci podręcznej.',
     warm_hours: 'Domyślnie dla każdej sesji',

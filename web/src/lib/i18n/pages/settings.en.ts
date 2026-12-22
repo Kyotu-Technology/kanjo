@@ -140,7 +140,7 @@ export default {
     session: 'Main session',
     session_help: 'Adds a waiting Stop hook to Claude Code\'s settings.json, and UserPromptSubmit, StopFailure and Interrupt hooks that tell it when a turn runs. While a session waits on a subagent or a workflow, Kanjo wakes it for one short reply shortly before its 1-hour cache runs out. Each wake uses a little of your quota. Needs Claude Code {version} or newer.',
     agents: 'Workflow agents',
-    agents_help: 'Adds a SubagentStart hook that tells workflow agents to wait at most 240 seconds in one call, and sets BASH_MAX_TIMEOUT_MS and BASH_DEFAULT_TIMEOUT_MS to 240000 in settings.json unless you set them yourself. Their 5-minute cache then stays warm.',
+    agents_help: 'Adds a SubagentStart hook that tells workflow agents to wait at most 240 seconds in one reply, and sets BASH_MAX_TIMEOUT_MS and BASH_DEFAULT_TIMEOUT_MS to 240000 in settings.json unless you set them yourself. Their 5-minute cache then stays warm.',
     warm: 'Keep warm',
     warm_help: 'Keeps the cache of an idle session warm for up to 12 hours after its last turn, so you can come back later without writing the whole conversation to it again. Every 50 minutes the session is woken for a short model turn, which uses a little of your quota and runs with the permissions of the session. It uses the same hooks as the main session switch. Needs Claude Code {version} or newer, Kanjo\'s status line and a 1-hour cache.',
     warm_hours: 'Default for every session',

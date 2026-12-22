@@ -1011,7 +1011,8 @@ fn keepalive_agent_prints_the_waiting_rule() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let v = json(&o);
     assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SubagentStart");
-    assert!(v["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("240000 ms"));
+    let text = v["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
+    assert!(text.contains("240000 ms") && text.contains("one reply must never wait longer than 240 s in total"), "{text}");
     let lines = env.spool_lines();
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0]["event"], "KeepaliveAgent");
