@@ -24,7 +24,7 @@
 </picture>
 <p align="center"><sub>Wszystkie liczby na zrzutach ekranu to syntetyczne dane demo z <code>kanjo demo</code>. Zrzuty pokazują wersję angielską.</sub></p>
 
-| ~18 MB | 0 | 492 | 14 | 5 | 24 |
+| ~18 MB | 0 | 590 | 14 | 5 | 26 |
 | :---: | :---: | :---: | :---: | :---: | :---: |
 | jeden plik: kolektor, API i dashboard | połączeń wychodzących, czego pilnuje w CI test zerowego ruchu wychodzącego | testów Rusta i interfejsu webowego przy każdym pull requeście i co tydzień na main | zadań CI na Ubuntu, macOS i Windows | targetów wydań, każdy podpisany i wydany z SBOM i provenance | wycenionych modeli; ceny nieznanego nikt nie zgaduje |
 
@@ -67,18 +67,18 @@ Nazwa pochodzi od japońskiego 勘定 (kanjō), czyli rachunku: tego, o który p
 
 **Czy mamy dobry plan?** Kanjo porównuje wartość Twojego użycia po cenach API z ceną subskrypcji i radzi zostać przy obecnym planie, przejść poziom wyżej lub niżej (Pro, Max i Ultra albo stanowiska Standard i Premium w planie Team) albo przejść na rozliczenie za API.
 
-**Gdzie przepalamy pieniądze?** Strona Cache pokazuje, ile wraca z cache promptów, dlaczego cache się zepsuł i czy sesje lub agenci tracą cache przez wygaśnięcie, czemu zapobiega podtrzymywanie cache. Strona Wskazówki podpowiada tańszy dobór modeli z szacowaną oszczędnością i wymienia sesje bliskie limitu kontekstu.
+**Gdzie przepalamy pieniądze?** Strona Cache pokazuje, ile wraca z cache promptów, dlaczego cache się zepsuł i ile kosztują jego wygaśnięcia. Wygasaniem zajmują się trzy przełączniki w wersji beta, domyślnie wyłączone: podtrzymywanie odnawia cache, gdy sesja lub agent czeka na długą pracę, [keep-warm](docs/features.md#keep-warm) odnawia go przez 2 do 12 godzin po odejściu od sesji, a potwierdzenie wstrzymuje prompt, który wysłałby ponownie duży, wygasły kontekst. Strona Wskazówki podpowiada tańszy dobór modeli z szacowaną oszczędnością i wymienia sesje bliskie limitu kontekstu.
 
 **Czy ktoś mnie uprzedzi, zanim to się stanie?** Alerty odpalają się po przekroczeniu progów limitu, gdy prognoza mówi, że limit skończy się przed resetem, przy budżetach na projekt, klienta, dzień, tydzień lub miesiąc oraz przy skokach kosztów, sesjach, które wymknęły się spod kontroli, i pętlach agentów. Widać je na dashboardzie i jako powiadomienia systemowe; nic nie idzie e-mailem ani na komunikator.
 
 <p align="center">
   <img src="docs/screenshots/limits.png" width="32%" alt="Strona Limity: wskaźniki limitu 5-godzinnego i tygodniowego, dzienny budżet do resetu tygodniowego i bloki 5-godzinne z ostatniego tygodnia">
   <img src="docs/screenshots/usage.png" width="32%" alt="Strona Zużycie: koszt w czasie według modeli, podział na projekty, koszt według dnia tygodnia i godziny oraz zmiany od zeszłego tygodnia">
-  <img src="docs/screenshots/insights.png" width="32%" alt="Strona Wskazówki: opłacalność planu, tańsze modele do rutynowej pracy, sesje bliskie limitu kontekstu i wykorzystanie cache">
+  <img src="docs/screenshots/cache.png" width="32%" alt="Strona Cache: wykorzystanie cache, wygaśnięcia według dni i rodzajów z dodatkowym kosztem oraz oszczędność z podtrzymywania">
 </p>
-<p align="center"><sub>Limity, Zużycie i Wskazówki na danych demo.</sub></p>
+<p align="center"><sub>Limity, Zużycie i Cache na danych demo.</sub></p>
 
-**W samym Claude Code** `kanjo up` instaluje statusline, na przykład `Opus | $1.23 | 5h 42% 59m | 7d 63% 2d23h`. Jeśli masz już własny, Kanjo staje przed nim w trybie łańcucha (chain mode), a Twój statusline nadal jest widoczny.
+**W samym Claude Code** `kanjo up` instaluje statusline, na przykład `Opus | $1.23 | 5h 42% 59m | 7d 63% 2d23h`, z drugą linią, która odlicza czas życia cache promptów, na przykład `cache 12m 123K | warm 3h12m left`. Jeśli masz już własny, Kanjo staje przed nim w trybie łańcucha (chain mode), a Twój statusline nadal jest widoczny.
 
 **Wyciąganie liczb**: `kanjo daily`, `weekly`, `monthly`, `session` i `blocks` drukują tabele, z `--csv` CSV, a z `--json` JSON w kształcie ccusage; `kanjo export` zapisuje siedem widoków do CSV lub JSON, a te same dane udostępnia lokalne [API JSON](docs/api.md).
 
@@ -121,7 +121,7 @@ Wdrażasz agentów AI do programowania i chcesz, żeby koszty, kontrola i bezpie
 
 ## Podziękowania
 
-Kanjo korzysta z pomysłów narzędzi, które powstały przed nim. ccusage ukształtowało raporty okresowe i ich format `--json`, lokalny dashboard cctally, jego prognozy limitów i koszt jednego procenta limitu tygodniowego ukształtowały stronę Limity, Claude-Code-Usage-Monitor etykiety wiarygodności i szacunki limitów na podstawie historii, a ccstatusline statusline i jego tryb łańcucha. Ceny pochodzą z danych o cenach modeli publikowanych przez projekt LiteLLM.
+Kanjo korzysta z pomysłów narzędzi, które powstały przed nim. ccusage ukształtowało raporty okresowe i ich format `--json`, lokalny dashboard cctally, jego prognozy limitów i koszt jednego procenta limitu tygodniowego ukształtowały stronę Limity, Claude-Code-Usage-Monitor etykiety wiarygodności i szacunki limitów na podstawie historii, a ccstatusline statusline i jego tryb łańcucha. Ceny pochodzą z danych o cenach modeli publikowanych przez projekt LiteLLM, a ceny Opus 5.6 i Sonnet 5.6 ze strony z cennikiem Anthropic.
 
 ## Współpraca, bezpieczeństwo i licencja
 

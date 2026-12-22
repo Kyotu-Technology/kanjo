@@ -91,7 +91,7 @@ async function shot(name, { width = 1440, mobile = false, maxHeight = 3200, full
       const full = document.documentElement.scrollHeight;
       if (full <= ${maxHeight}) return full;
       const ends = [...document.querySelectorAll('main .card')].map((c) => c.getBoundingClientRect().bottom + scrollY).filter((b) => b <= ${maxHeight});
-      return Math.ceil(Math.max(900, ...ends) + 24);
+      return Math.ceil(Math.max(900, ...ends) + 16);
     })()`);
     await send('Emulation.setDeviceMetricsOverride', { width, height: h, deviceScaleFactor: mobile ? 2 : 1, mobile });
     await sleep(500);
@@ -120,6 +120,7 @@ try {
     ['dashboard-dark', '/', { theme: 'dark' }],
     ['limits', '/limits', {}],
     ['usage', '/usage', {}],
+    ['cache', '/cache', {}],
     ['sessions', '/sessions', {}],
     ['insights', '/insights', {}],
     ['alerts-budgets', '/alerts', {}],

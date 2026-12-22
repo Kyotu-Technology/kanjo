@@ -30,6 +30,9 @@ The Insights page suggests a cheaper model mix where one fits, for example a sma
 
 The Cache page shows how much of what is sent to the model comes back from the prompt cache, today, over 7 and over 30 days, per project and session, and when the cache broke, why: Claude Code's reported cause of the miss, and changes to CLAUDE.md, settings, plugins or the set of tools that line up with it. It also finds cache expiries: requests that came after the cache lifetime of their conversation (1 hour for a main session, 5 minutes for an agent, or what its latest cache write chose) and wrote the context again instead of reading it. They are counted from request rows, so agents are covered, and grouped as a main session waiting on background work, an agent, or an idle main session, with the tokens written again and an estimated cost. A sentence at the top says how many could have been avoided and which keepalive switch would do it, so anyone can check whether Claude Code does this to them. For an idle session that is keep-warm. For a main session, waiting or idle, only expiries of a 1-hour cache whose session went on within 12 hours count as avoidable. The thresholds are estimates. Insights keeps a short cache summary that links to the page.
 
+![The Cache page: cache reuse, expiries by day and by kind with their extra cost, and what the keepalive saved](screenshots/cache.png)
+*The Cache page.*
+
 ![The Insights page: plan fit, value per month against the subscription, cheaper models for routine work, sessions close to their context limit and cache reuse](screenshots/insights.png)
 *The Insights page.*
 

@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 ### Added
 
 - Cache page: prompt cache hit ratio today, over 7 and over 30 days, a daily chart, and the cache expiries of the last 30 days by kind (a main session waiting on background work, an agent, an idle session) with the tokens written again and an estimated cost. A verdict says whether the keepalive would have prevented them (for an idle session: whether keep-warm would have; in a main session only for a 1-hour cache and a next request within 12 hours of the last one that was not a wake) and links to its switches. The cache section and keepalive card moved here from Insights, which keeps a short summary. `GET /api/v1/cache` serves the data.
