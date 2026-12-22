@@ -40,6 +40,7 @@ import type {
   SearchResult,
   SessionDetail,
   SessionEvent,
+  SessionKeepWarm,
   SessionList,
   SessionSummary,
   SpendLimit,
@@ -627,7 +628,8 @@ function sessionMisses(ds: Dataset, s: MockSession, recs: MockRecord[]): CacheMi
       if (cause === 'claude_md_changed')
         return { ...base, causes: ['claude_md_changed', 'system_changed'], system_char_delta: Math.round(120 + rand() * 900), correlated_changes: [{ ts: ago(1 + rand() * 8), kind: 'claude_md', target: 'CLAUDE.md' }] };
       return base;
-    });
+    })
+    .filter((m) => !s.oneHour || m.causes[0] !== 'ttl_expired_5m');
 }
 
 type KeepaliveWake = { session: string; ts: number; turn: MockRecord; needed: boolean };
@@ -691,6 +693,32 @@ function sessionEvents(ds: Dataset, s: MockSession, active: boolean): SessionEve
   return events;
 }
 
+/** Lifetime of a session's cache as the status line reports it; null without a reading. */
+function cacheLife(ds: Dataset, s: MockSession): { ttl: '5m' | '1h'; expires_at: number } | null {
+  if (!ds.hooks.statusline_installed || s.last < ds.clock() - 21 * DAY) return null;
+  return s.oneHour ? { ttl: '1h', expires_at: s.last + HOUR } : { ttl: '5m', expires_at: s.last + 5 * 60_000 };
+}
+
+/** Follows `status` in crates/kanjo-core/src/keep_warm.rs; a session nobody uses is the one that waits. */
+export function sessionKeepWarm(ds: Dataset, id: string): SessionKeepWarm | undefined {
+  const s = ds.sessions.find((x) => x.id === id);
+  if (!s) return undefined;
+  const now = ds.clock();
+  const cache = cacheLife(ds, s);
+  const chosen_hours = ds.keepWarm.get(id) ?? null;
+  const default_hours = ds.hooks.keep_warm_hours;
+  const hours = chosen_hours ?? default_hours;
+  const until = s.last + hours * HOUR;
+  const waiting = s.last < now - 10 * 60_000;
+  let state: SessionKeepWarm['state'];
+  if (!ds.hooks.keep_warm_installed) state = 'disabled';
+  else if (hours === 0) state = 'off';
+  else if (!cache || cache.ttl === '5m') state = 'unavailable';
+  else if (cache.expires_at <= now || (waiting && until <= now)) state = 'ended';
+  else state = waiting ? 'holding' : 'ready';
+  return { state, default_hours, chosen_hours, until: state === 'holding' ? until : null, cache_expires_at: cache?.expires_at ?? null };
+}
+
 export function sessionDetail(ds: Dataset, id: string): SessionDetail | undefined {
   const s = ds.sessions.find((x) => x.id === id);
   if (!s) return undefined;
@@ -705,12 +733,11 @@ export function sessionDetail(ds: Dataset, id: string): SessionDetail | undefine
   for (const m of misses) for (const c of m.causes.slice(0, 1)) causes[c] = (causes[c] ?? 0) + 1;
   const t = summary.usage.tokens;
   const ctxTokens = Math.round(s.ctxPct * 2000);
-  const hasStatus = ds.hooks.statusline_installed && (summary.is_active || s.last >= now - 21 * DAY);
-  const warm = now - s.last < 5 * 60_000;
-  const cache: CacheStatus = {
+  const life = cacheLife(ds, s);
+  const warm = life !== null && life.expires_at > now;
+  const cache: CacheStatus | null = life && {
     warm,
-    ttl: '5m',
-    expires_at: s.last + 5 * 60_000,
+    ...life,
     requests: summary.usage.requests,
     misses: misses.length,
     expected_rebuilds: Math.max(0, Math.round((s.last - s.started) / (45 * 60_000))),
@@ -728,7 +755,7 @@ export function sessionDetail(ds: Dataset, id: string): SessionDetail | undefine
     by_agent: breakdownRows(ds, recs, 'agent'),
     tools: breakdownRows(ds, recs, 'tool'),
     top_turns: [...recs].sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0)).slice(0, 10).map((r) => turn(ds, r)),
-    status: hasStatus
+    status: cache
       ? {
           ts: summary.is_active ? s.last : s.last - 30_000,
           model: summary.main_model,
@@ -744,7 +771,7 @@ export function sessionDetail(ds: Dataset, id: string): SessionDetail | undefine
         }
       : null,
     cache_misses: misses,
-    events: sessionEvents(ds, s, summary.is_active),
+    events: sessionEvents(ds, s, summary.is_active || warm),
     burn: { usd_per_hour: u.cost_usd, tokens_per_min: totalTokens(u.tokens) / 60, window_minutes: 60, active: lastHour.length > 0 },
   };
 }
@@ -1095,7 +1122,7 @@ export function cacheReport(ds: Dataset): CacheReport {
       if (side) lastSide = r.ts;
     }
   }
-  const prevented: Record<ExpiryKind, string | null> = { main_waiting: 'session', agent: 'agents', main_idle: null };
+  const prevented: Record<ExpiryKind, string | null> = { main_waiting: 'session', agent: 'agents', main_idle: 'keep_warm' };
   const expiries: ExpiryGroup[] = (['main_waiting', 'agent', 'main_idle'] as const).map((kind) => {
     const of = found.filter((e) => e.kind === kind);
     return {
@@ -1105,6 +1132,7 @@ export function cacheReport(ds: Dataset): CacheReport {
       rewritten_tokens: of.reduce((a, e) => a + e.rewritten_tokens, 0),
       cost_usd_estimate: of.reduce<number | null>((a, e) => (a === null || e.cost_usd_estimate === null ? null : a + e.cost_usd_estimate), 0),
       prevented_by: prevented[kind],
+      preventable: of.filter((e) => kind !== 'main_idle' || (e.ttl_ms === HOUR && e.gap_ms <= 7 * HOUR)).length,
     };
   });
   found.sort((a, b) => b.ts - a.ts || a.session_id.localeCompare(b.session_id));

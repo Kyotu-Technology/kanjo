@@ -1,4 +1,4 @@
-import type { BudgetInput, HookInstallRequest, KeepaliveRequest, LiveEvent, ProjectPatch, PurgeRequest, Query, Settings, Usage } from '../api/contract';
+import type { BudgetInput, HookInstallRequest, KeepaliveRequest, LiveEvent, ProjectPatch, PurgeRequest, Query, SessionKeepWarmRequest, Settings, Usage } from '../api/contract';
 import type { FetchLike } from '../api/client';
 import type { EventSourceLike } from '../api/live';
 import { advanceImport, appendLiveRecord, auditEntry, createDataset, SCENARIOS, type Dataset, type DatasetOptions, type Scenario } from './data';
@@ -146,6 +146,8 @@ function budgetFromInput(input: BudgetInput): BudgetInput {
   return input;
 }
 
+const validHours = (h: number) => h === 0 || (Number.isInteger(h) && h >= 2 && h <= 7);
+
 const ID_PARENTS = ['sessions', 'projects', 'budgets', 'export'];
 
 export async function handle(ds: Dataset, method: string, path: string, params: URLSearchParams, init: RequestInit): Promise<Response> {
@@ -172,6 +174,18 @@ export async function handle(ds: Dataset, method: string, path: string, params: 
       const d = v.sessionDetail(ds, id);
       if (!d) throw new HttpError(404, 'not_found', 'No such session');
       return json(d);
+    }
+    case 'GET /sessions/:id/keep-warm':
+    case 'PUT /sessions/:id/keep-warm': {
+      if (!v.sessionKeepWarm(ds, id)) throw new HttpError(404, 'not_found', 'No such session');
+      if (method === 'PUT') {
+        const { hours } = await readBody<SessionKeepWarmRequest>(init);
+        if (hours === null) ds.keepWarm.delete(id);
+        else if (validHours(hours)) ds.keepWarm.set(id, hours);
+        else throw new HttpError(400, 'invalid', 'hours must be 0 (off) or 2 to 7');
+        auditEntry(ds, 'keep_warm.set', id, { hours });
+      }
+      return json(v.sessionKeepWarm(ds, id));
     }
     case 'GET /sessions/:id/transcript':
       if (!ds.settings.privacy.conversation_viewer) throw new HttpError(403, 'disabled', 'The transcript viewer is switched off');
@@ -261,14 +275,16 @@ export async function handle(ds: Dataset, method: string, path: string, params: 
     }
     case 'DELETE /system/hooks':
       if (ds.scenario === 'demo') throw new HttpError(403, 'disabled', 'the hook installer is disabled in demo mode');
-      ds.hooks = { ...ds.hooks, statusline_installed: false, session_hooks_installed: false, keepalive_installed: false, keepalive_agents_installed: false, cache_guard_installed: false };
+      ds.hooks = { ...ds.hooks, statusline_installed: false, session_hooks_installed: false, keepalive_installed: false, keepalive_agents_installed: false, keep_warm_installed: false, cache_guard_installed: false };
       auditEntry(ds, 'hooks.uninstall', 'settings.json');
       return json(ds.hooks);
     case 'PUT /system/keepalive': {
       if (ds.scenario === 'demo') throw new HttpError(403, 'disabled', 'the hook installer is disabled in demo mode');
       const r = await readBody<KeepaliveRequest>(init);
-      ds.hooks = { ...ds.hooks, keepalive_installed: r.session, keepalive_agents_installed: r.agents, cache_guard_installed: r.cache_guard };
-      auditEntry(ds, 'keepalive.set', 'settings.json', { session: r.session, agents: r.agents, cache_guard: r.cache_guard });
+      const keep_warm_hours = r.keep_warm_hours ?? ds.hooks.keep_warm_hours;
+      if (!validHours(keep_warm_hours)) throw new HttpError(400, 'invalid', 'keep_warm_hours must be 0 or 2 to 7');
+      ds.hooks = { ...ds.hooks, keepalive_installed: r.session, keepalive_agents_installed: r.agents, cache_guard_installed: r.cache_guard, keep_warm_installed: r.keep_warm, keep_warm_hours };
+      auditEntry(ds, 'keepalive.set', 'settings.json', { session: r.session, agents: r.agents, cache_guard: r.cache_guard, keep_warm: r.keep_warm, keep_warm_hours: r.keep_warm_hours });
       return json(ds.hooks);
     }
     case 'GET /system/backups':

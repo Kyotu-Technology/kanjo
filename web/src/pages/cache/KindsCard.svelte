@@ -5,7 +5,7 @@
   import Card from '../../lib/ui/Card.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Money from '../../lib/ui/Money.svelte';
-  import type { Part } from './verdict';
+  import { partOf, type Part } from './verdict';
 
   interface Props {
     groups: ExpiryGroup[];
@@ -14,13 +14,12 @@
     refreshing?: boolean;
   }
   let { groups, on, refreshing = false }: Props = $props();
-  const part = (g: ExpiryGroup) => (g.prevented_by === 'session' || g.prevented_by === 'agents' ? g.prevented_by : null);
 </script>
 
 <Card title={t('cache.kinds.title')} subtitle={t('cache.kinds.subtitle')} {refreshing}>
   <ul class="kinds">
     {#each groups as g (g.kind)}
-      {@const p = part(g)}
+      {@const p = partOf(g)}
       <li>
         <div class="head">
           <h3>{tk(`cache.kinds.kind.${g.kind}`)}</h3>
@@ -39,8 +38,9 @@
               {#if p}
                 <a href={href('/settings', { section: 'keepalive' })}>{t('cache.kinds.keepalive_part', { part: tk(`cache.part.${p}`) })}</a>
                 {#if on}
-                  <span class={['state', on[p] ? 'on' : g.count ? 'off' : 'idle']}><Icon name={on[p] ? 'check' : 'x'} size={14} />{on[p] ? t('common.on') : t('common.off')}</span>
+                  <span class={['state', on[p] ? 'on' : g.preventable ? 'off' : 'idle']}><Icon name={on[p] ? 'check' : 'x'} size={14} />{on[p] ? t('common.on') : t('common.off')}</span>
                 {/if}
+                {#if g.preventable < g.count}<span class="sub">{t('cache.kinds.preventable', { n: fmt.number(g.preventable), count: fmt.number(g.count) })}</span>{/if}
               {:else}
                 <span class="muted">{t('cache.kinds.nothing')}</span>
               {/if}

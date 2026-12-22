@@ -25,6 +25,7 @@
   import Cache from './session/Cache.svelte';
   import Context from './session/Context.svelte';
   import Events from './session/Events.svelte';
+  import KeepWarm from './session/KeepWarm.svelte';
   import Official from './session/Official.svelte';
   import Split from './session/Split.svelte';
   import Timeline from './session/Timeline.svelte';
@@ -106,6 +107,8 @@
       <Figure label={t('pages.session.stat.tokens')} help={t('pages.usage.stat.tokens_help')} value={fmt.compact(tokens)} meta={t('pages.usage.tokens_split', { read: fmt.compact(s.usage.tokens.cache_read), out: fmt.compact(s.usage.tokens.output) })} />
       <Figure label={t('pages.session.stat.cache')} help={t('pages.usage.stat.cache_help')} value={s.cache_hit_ratio === null ? t('common.unknown') : fmt.ratio(s.cache_hit_ratio)} meta={t('pages.usage.cache_meta')} />
     </FigureStrip>
+
+    {#key s.id}<KeepWarm id={s.id} active={s.is_active} />{/key}
 
     <div class="grid">
       <div class="span-8"><Timeline timeline={d.timeline} refreshing={detail.refreshing} /></div>

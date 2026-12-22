@@ -24,7 +24,7 @@
   const system = useQuery(() => queries.system());
   const r = $derived(report.data);
   const hooks = $derived(system.data?.hooks);
-  const on = $derived(hooks ? { session: hooks.keepalive_installed, agents: hooks.keepalive_agents_installed } : null);
+  const on = $derived(hooks ? { session: hooks.keepalive_installed, agents: hooks.keepalive_agents_installed, keep_warm: hooks.keep_warm_installed } : null);
   const v = $derived(r ? verdict(r, on) : null);
 
   const sentences = $derived(r && v ? say(r, v) : []);
