@@ -1272,6 +1272,10 @@ fn statusline_shows_keep_warm_behind_the_countdown() {
     assert_eq!(cache_line(&payload, false), "cache 30m | warm n/a");
     payload["prompt_cache"]["warm"] = false.into();
     assert_eq!(cache_line(&payload, false), "cache expired");
+
+    payload["prompt_cache"] = serde_json::json!({"warm": false, "ttl": "1h", "expires_at": null});
+    cache_line(&payload, false);
+    assert_eq!(ended(env.keepalive(&stop_payload("sess-1", false), &[])), (Some(0), String::new()), "a cache reported cold is not woken");
 }
 
 #[test]

@@ -73,8 +73,15 @@ pub fn statusline(home: Option<PathBuf>, claude_dir: Option<PathBuf>, no_color: 
             spooled.session_name = None;
         }
         let _ = spool::append(&paths.spool_dir(), now, &SpoolRecord::Statusline(spooled));
-        if let Some(state) = CacheState::from_record(r) {
-            let _ = cache_state::write(&paths.cache_state_dir(), &r.session_id, &state, now);
+        let dir = paths.cache_state_dir();
+        // A cache reported cold has no expiry time, so the one stored before must not stay in the future.
+        let cold = || {
+            r.cache.as_ref().filter(|c| c.warm == Some(false))?;
+            let old = cache_state::read(&dir, &r.session_id).filter(|s| s.expires_at > now)?;
+            Some(CacheState { expires_at: now, recache_tokens_if_cold: None, ..old })
+        };
+        if let Some(state) = CacheState::from_record(r).or_else(cold) {
+            let _ = cache_state::write(&dir, &r.session_id, &state, now);
         }
     }
     let mut opts = RenderOptions::from_env(now);
