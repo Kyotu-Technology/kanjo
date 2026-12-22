@@ -63,7 +63,8 @@ describe('mock limits, insights, alerts and budgets', () => {
       const r = await api.cacheReport();
       expect(r.expiries.map((g) => g.kind)).toEqual(['main_waiting', 'agent', 'main_idle']);
       expect(r.expiries.map((g) => g.prevented_by)).toEqual(['session', 'agents', 'keep_warm']);
-      expect(r.expiries.slice(0, 2).every((g) => g.preventable === g.count)).toBe(true);
+      expect(r.expiries[1].preventable).toBe(r.expiries[1].count);
+      expect(r.expiries[0].preventable).toBeLessThanOrEqual(r.expiries[0].count);
       expect(r.expiries[2].preventable).toBeGreaterThan(0);
       expect(r.expiries[2].preventable).toBeLessThan(r.expiries[2].count);
       expect(r.expiries.every((g) => g.count > 0 && g.sessions > 0 && g.cost_usd_estimate! > 0)).toBe(true);

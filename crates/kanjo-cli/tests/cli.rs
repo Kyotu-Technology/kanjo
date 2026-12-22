@@ -918,7 +918,7 @@ fn keepalive_wakes_the_session_while_agents_run() {
     let o = child.wait_with_output().unwrap();
     assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
     assert!(start.elapsed() >= Duration::from_secs(1));
-    assert!(text(&o.stderr).contains("Kanjo cache keepalive: background work is still running."));
+    assert!(text(&o.stderr).contains("Kanjo cache keepalive: background work may still be running."));
     let lines = wake_lines(&env);
     assert_eq!(lines.len(), 1);
     assert_eq!((lines[0]["session_id"].as_str(), lines[0]["cwd"].as_str()), (Some("sess-2"), Some("/work/app")));
@@ -968,11 +968,11 @@ fn keepalive_stands_down_when_a_later_stop_replaces_the_marker() {
 
     let stale = env.home.join("keepalive/crashed");
     std::fs::write(&stale, "1-1").unwrap();
-    let old = std::time::SystemTime::now() - Duration::from_secs(4 * 3600);
+    let old = std::time::SystemTime::now() - Duration::from_secs(15 * 3600);
     std::fs::File::options().write(true).open(&stale).unwrap().set_modified(old).unwrap();
     std::fs::write(env.home.join("keepalive/recent"), "1-2").unwrap();
     env.run_stdin(&["keepalive"], keepalive_payload("sess-5", "").as_bytes());
-    assert!(!stale.exists(), "markers older than three hours are pruned");
+    assert!(!stale.exists(), "markers no waiter can hold any more are pruned");
     assert!(env.home.join("keepalive/recent").exists());
 }
 
@@ -1099,7 +1099,7 @@ fn keep_warm_wakes_an_idle_session_before_its_cache_expires() {
     agents["background_tasks"] = serde_json::json!([{"id": "t1", "type": "subagent"}]);
     let (code, err) = ended(env.keepalive(&agents.to_string(), &[]));
     assert_eq!(code, Some(2));
-    assert!(err.contains("background work is still running"), "the text for background work wins: {err}");
+    assert!(err.contains("background work may still be running"), "the text for background work wins: {err}");
 }
 
 #[test]

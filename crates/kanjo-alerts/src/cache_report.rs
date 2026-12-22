@@ -1,4 +1,5 @@
-//! Prompt cache report: hit ratios and cache expiries over the last 30 days, read from request rows only.
+//! Prompt cache report: hit ratios and cache expiries over the last 30 days, read from request rows;
+//! `KeepaliveWake` events only decide which expiries could have been prevented.
 //!
 //! A thread is the main conversation of a session or one agent of it (sidechain rows with the same `agent_id`;
 //! sidechain rows without one, from older transcripts, cannot be told apart by agent and are never counted as expiries). An expiry is a request that came later than the cache lifetime after
@@ -81,11 +82,16 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
     }
     let (mut all, mut today_sums, mut week_sums) = (Sums::default(), Sums::default(), Sums::default());
 
-    let mut wakes: HashMap<String, Vec<i64>> = HashMap::new();
-    let mut events = conn.prepare("SELECT session_id, ts FROM session_events WHERE event = ?1 AND ts <= ?2")?;
-    let mut rows = events.query(params![KEEPALIVE_WAKE, ctx.now])?;
+    // Per session, from when to when each wake turn ran.
+    let mut wakes: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
+    let mut events = conn.prepare(
+        "SELECT w.session_id, w.ts, COALESCE((SELECT MIN(s.ts) FROM session_events s
+             WHERE s.session_id = w.session_id AND s.event = 'Stop' AND s.ts BETWEEN w.ts AND w.ts + ?3), w.ts + ?3)
+         FROM session_events w WHERE w.event = ?1 AND w.ts <= ?2",
+    )?;
+    let mut rows = events.query(params![KEEPALIVE_WAKE, ctx.now, KEEPALIVE_TURN_MS])?;
     while let Some(r) = rows.next()? {
-        wakes.entry(r.get(0)?).or_default().push(r.get(1)?);
+        wakes.entry(r.get(0)?).or_default().push((r.get(1)?, r.get(2)?));
     }
 
     let mut stmt = conn.prepare(
@@ -142,7 +148,7 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
                 let away = ts - thread.last_own_ts.unwrap_or(prev);
                 found.push(Found {
                     project_id: r.get(1)?,
-                    preventable: kind != ExpiryKind::MainIdle || (ttl == CACHE_TTL_1H_MS && away <= LONGEST_HOLD_MS),
+                    preventable: kind == ExpiryKind::Agent || (ttl == CACHE_TTL_1H_MS && away <= LONGEST_HOLD_MS),
                     expiry: CacheExpiry {
                         ts,
                         session_id: session.clone(),
@@ -158,7 +164,7 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
             }
         }
         thread.last_ts = Some(ts);
-        let woken = |w: &i64| (0..=KEEPALIVE_TURN_MS).contains(&(ts - w));
+        let woken = |(from, to): &(i64, i64)| (*from..=*to).contains(&ts);
         if side || !wakes.get(&session).is_some_and(|ws| ws.iter().any(woken)) {
             thread.last_own_ts = Some(ts);
         }

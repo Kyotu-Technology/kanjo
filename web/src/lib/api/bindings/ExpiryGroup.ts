@@ -11,6 +11,6 @@ cost_usd_estimate: number | null,
  */
 prevented_by: string | null, 
 /**
- * Expiries `prevented_by` would have prevented; for `keep_warm` those that came within its longest hold.
+ * Expiries `prevented_by` would have prevented; for `session` and `keep_warm` those of a 1-hour cache within the longest hold.
  */
 preventable: number, };

@@ -1169,7 +1169,7 @@ const en = {
       },
       keep_warm: {
         title: 'Keep warm',
-        help: 'The hours count from the end of your last turn. Each wake is a short model turn that uses a little of your quota. A session that is closed, or stopped at a question or a permission prompt, is not kept warm.',
+        help: 'The hours count from the end of the last turn that was not a wake. Each wake is a short model turn that uses a little of your quota. A session that is closed, or stopped at a question or a permission prompt, is not kept warm.',
         label: 'Keep this session warm',
         default: 'Default ({hours})',
         default_off: 'off',

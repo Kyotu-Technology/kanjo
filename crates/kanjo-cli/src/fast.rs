@@ -193,8 +193,8 @@ pub fn hook(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
 }
 
 /// Longer than the hook's timeout, so a marker of a running waiter is never pruned.
-const KEEPALIVE_MARKER_MAX_AGE_SECS: u64 = 3 * 3600;
-const KEEPALIVE_WAKE_TEXT: &str = "Kanjo cache keepalive: background work is still running. Reply with one word and keep waiting.";
+const KEEPALIVE_MARKER_MAX_AGE_SECS: u64 = kanjo_setup::claude::KEEPALIVE_TIMEOUT_SECS + 3600;
+const KEEPALIVE_WAKE_TEXT: &str = "Kanjo cache keepalive: background work may still be running. Do not start any other work, reply with one word and, if it is, keep waiting for it.";
 const KEEP_WARM_WAKE_TEXT: &str = "Kanjo cache keep-warm: the user is away and nothing is wrong; this message only keeps the prompt cache warm. Do not start or continue any work, call no tools, reply with one word. Only if it arrives while you are in the middle of a turn, ignore it.";
 const KEEPALIVE_AGENT_TEXT: &str = "Prompt cache of this agent expires after 5 minutes without an API request, and a REPL or Bash call here blocks until it ends. So one call must never wait longer than 240 s. Give every command that may run long a timeout of 240000 ms: past it the command keeps running in the background and its output goes to a file. Return, then check on it in the next call, again waiting at most 240 s per call. Never run standalone waits or polling loops longer than 240 s in one call.";
 

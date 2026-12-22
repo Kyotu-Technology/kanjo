@@ -1238,7 +1238,7 @@ const pl: Messages = {
       },
       keep_warm: {
         title: 'Podtrzymanie cache bezczynnej sesji',
-        help: 'Godziny liczą się od końca Twojej ostatniej tury. Każde wybudzenie to krótka tura modelu, która zużywa trochę limitu. Sesja zamknięta albo zatrzymana na pytaniu lub prośbie o zgodę nie jest podtrzymywana.',
+        help: 'Godziny liczą się od końca ostatniej tury, która nie była wybudzeniem. Każde wybudzenie to krótka tura modelu, która zużywa trochę limitu. Sesja zamknięta albo zatrzymana na pytaniu lub prośbie o zgodę nie jest podtrzymywana.',
         label: 'Podtrzymanie tej sesji',
         default: 'Domyślnie ({hours})',
         default_off: 'wyłączone',

@@ -383,7 +383,7 @@ fn keepalive_parts_install_and_remove_on_their_own() {
     let v = json_of(&e);
     assert_eq!(kanjo_hook_count(&v, "Stop"), 1, "the session hook stays");
     assert!(v["hooks"]["Stop"].as_array().unwrap().contains(&json!({"hooks": [{
-        "type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive", "asyncRewake": true, "timeout": 7200
+        "type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive", "asyncRewake": true, "timeout": 46_800
     }]})));
     for ev in ["UserPromptSubmit", "StopFailure", "Interrupt"] {
         let plain = json!([{"hooks": [{"type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive"}]}]);
@@ -595,14 +595,21 @@ fn a_keepalive_installed_before_the_config_section_still_counts() {
     fs::write(e.paths.config_file(), "[server]\nport = 4747\n").unwrap();
     let st = status(&e.paths, &Config::load(&e.paths).unwrap()).unwrap();
     assert!(st.keepalive && !st.keep_warm);
+    assert!(keepalive(&e, true, false, Some("2.1.334")).is_err(), "the events it lacks need a newer Claude Code");
+    assert!(keepalive(&e, true, false, Some("2.1.335")).unwrap().changed);
+    assert_eq!(keepalive_count(&json_of(&e), "Interrupt", KEEPALIVE_ARG), 1);
 }
 
 #[test]
 fn uninstall_removes_the_waiting_hook_and_switches_keep_warm_off() {
     let e = env(Some(FOREIGN_HOOKS));
     keep_warm(&e, true, true, Some(6)).unwrap();
+    fs::create_dir_all(e.paths.keepalive_dir()).unwrap();
+    let marker = e.paths.keepalive_dir().join("sess-1");
+    fs::write(&marker, "1-1").unwrap();
     let mut cfg = Config::load(&e.paths).unwrap();
     uninstall(&e, &mut cfg, EXE);
+    assert!(!marker.exists(), "a waiting session is not woken after the uninstall");
     assert_eq!(text(&e), FOREIGN_HOOKS);
     assert!(!keepalive_config(&e).keep_warm);
 }

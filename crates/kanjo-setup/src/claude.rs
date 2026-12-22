@@ -33,9 +33,9 @@ pub const KEEPALIVE_AGENT_ARG: &str = "keepalive-agent";
 pub const CACHE_GUARD_ARG: &str = "cache-guard";
 /// Oldest Claude Code with the `Interrupt` hook event; older ones warn about it at every start.
 pub const MIN_CC_KEEPALIVE: &str = "2.1.335";
-/// `timeout` of the keepalive Stop hook, in seconds: longer than its wait, which
-/// ends with the cache, about an hour after the last request.
-pub const KEEPALIVE_TIMEOUT_SECS: u64 = 7200;
+/// `timeout` of the keepalive Stop hook, in seconds: longer than its wait, which goes on
+/// through interrupted turns and ends an hour after the longest hold at the latest.
+pub const KEEPALIVE_TIMEOUT_SECS: u64 = (keep_warm::MAX_HOURS as u64 + 1) * 3600;
 pub const KEEPALIVE_AGENT_MATCHER: &str = "workflow-subagent";
 /// `env` keys the agents part sets, each only when absent, to this value.
 pub const KEEPALIVE_ENV: [&str; 2] = ["BASH_MAX_TIMEOUT_MS", "BASH_DEFAULT_TIMEOUT_MS"];
@@ -507,6 +507,8 @@ pub fn uninstall_with(paths: &Paths, config: &mut Config, exe: &Path, now_ms: i6
     remove_handlers(&mut doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, Some(exe));
 
     let (changed, created, backup) = if doc.original.is_some() { doc.save(now_ms)? } else { (false, false, None) };
+    // A session still waiting finds its marker gone and is not woken any more.
+    let _ = std::fs::remove_dir_all(paths.keepalive_dir());
     if config.statusline.chain_command.is_some() || config.keepalive.keep_warm {
         config.statusline.chain_command = None;
         config.keepalive.keep_warm = false;
@@ -622,7 +624,7 @@ pub fn set_keepalive_with(
         return Err(Error::Invalid(format!("keep_warm_hours must be 0 or {min} to {max}")));
     }
     let waiter = req.session || req.keep_warm;
-    if waiter && !handler_present(&doc.root, "Stop", KEEPALIVE_ARG, ex) && !keepalive_supported(cc_version) {
+    if waiter && !handler_present(&doc.root, "Interrupt", KEEPALIVE_ARG, ex) && !keepalive_supported(cc_version) {
         let seen = cc_version.map_or_else(|| "no Claude Code version seen yet".to_string(), |v| format!("Claude Code {v} seen"));
         return Err(Error::Invalid(format!("the cache keepalive needs Claude Code {MIN_CC_KEEPALIVE} or newer ({seen})")));
     }

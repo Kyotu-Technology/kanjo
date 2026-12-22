@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const MIN_HOURS: u8 = 2;
-/// The longest hold. A wake reads the context at about a twentieth of what writing it
+/// The longest hold. A wake reads the context at a twentieth or less of what writing it
 /// again costs, so 14 wakes are still cheaper than one rewrite. Claude Code's own cap of
 /// 8 wakes in a row covers only hooks that exit quickly, so this is the limit that holds.
 pub const MAX_HOURS: u8 = 12;
@@ -98,7 +98,7 @@ pub fn turn_ended(paths: &Paths, session_id: &str, continued: bool, now: i64) ->
     store(paths, &path, &Idle { since: now, woken: false })?;
     // The directory is pruned by age; a choice lasts as long as its session is used.
     if let Some(f) = session_file(paths, session_id, "warm").and_then(|p| std::fs::File::options().write(true).open(p).ok()) {
-        let _ = f.set_modified(std::time::SystemTime::now());
+        let _ = f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(now.max(0).unsigned_abs()));
     }
     Ok(())
 }
@@ -269,6 +269,15 @@ mod tests {
         }
         turn_ended(&paths, "s1", false, NOW + 2 * HOUR_MS).unwrap();
         assert_eq!(hold_until(&paths, &on(4), "s1"), Some(NOW + 6 * HOUR_MS));
+    }
+
+    #[test]
+    fn a_choice_stays_as_young_as_the_last_turn() {
+        let (_tmp, paths) = setup();
+        choose_hours(&paths, "s1", Some(3)).unwrap();
+        turn_ended(&paths, "s1", false, NOW).unwrap();
+        let modified = std::fs::metadata(paths.cache_state_dir().join("s1.warm")).unwrap().modified().unwrap();
+        assert_eq!(modified.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(), u128::from(NOW.unsigned_abs()));
     }
 
     #[test]
