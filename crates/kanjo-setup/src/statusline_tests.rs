@@ -124,6 +124,41 @@ fn no_cache_countdown_without_an_expiry() {
 }
 
 #[test]
+fn keep_warm_segment_per_state() {
+    let warm = |state, chosen_hours, until| SessionKeepWarm { state, default_hours: 4, chosen_hours, until, cache_expires_at: None };
+    let text = |w: &SessionKeepWarm| render_warm(w, None, &plain(None));
+    let colored = |w: &SessionKeepWarm| render_warm(w, None, &RenderOptions { color: true, ..plain(None) });
+    let holding = warm(KeepWarmState::Holding, None, Some(NOW + 192 * 60_000));
+    assert_eq!(text(&holding).as_deref(), Some("warm 3h12m left"));
+    assert_eq!(colored(&holding).as_deref(), Some("\x1b[32mwarm 3h12m left\x1b[0m"));
+    for (state, chosen, expected) in [
+        (KeepWarmState::Ready, None, "warm 4h"),
+        (KeepWarmState::Ready, Some(6), "warm 6h"),
+        (KeepWarmState::Off, Some(0), "warm off"),
+        (KeepWarmState::Unavailable, None, "warm n/a"),
+    ] {
+        let w = warm(state, chosen, None);
+        assert_eq!(text(&w).as_deref(), Some(expected));
+        assert_eq!(colored(&w), Some(format!("\x1b[2m{expected}\x1b[0m")));
+    }
+    for state in [KeepWarmState::Disabled, KeepWarmState::Ended] {
+        assert_eq!(text(&warm(state, None, None)), None);
+    }
+}
+
+#[test]
+fn keep_warm_segment_links_only_to_plain_web_addresses() {
+    let off = SessionKeepWarm { state: KeepWarmState::Off, default_hours: 4, chosen_hours: Some(0), until: None, cache_expires_at: None };
+    let color = RenderOptions { color: true, ..plain(None) };
+    let url = "http://127.0.0.1:4747/#/sessions/s-1";
+    assert_eq!(render_warm(&off, Some(url), &color), Some(format!("\x1b]8;;{url}\x1b\\\x1b[2mwarm off\x1b[0m\x1b]8;;\x1b\\")));
+    assert_eq!(render_warm(&off, Some(url), &plain(None)).as_deref(), Some("warm off"));
+    for bad in ["file:///etc/passwd", "http://h/a b", "http://h/\x1b]0;x\x07", "http://h/\u{17c}", ""] {
+        assert_eq!(render_warm(&off, Some(bad), &color).as_deref(), Some("\x1b[2mwarm off\x1b[0m"), "{bad:?}");
+    }
+}
+
+#[test]
 fn render_is_fast() {
     let rec = full();
     let opts = plain(Some(80));

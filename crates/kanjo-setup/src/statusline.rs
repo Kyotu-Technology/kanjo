@@ -1,5 +1,6 @@
 //! The text `kanjo statusline` prints, and the chained user command.
 
+use kanjo_core::api::{KeepWarmState, SessionKeepWarm};
 use kanjo_core::statusline::{StatuslineRecord, WindowRecord};
 use std::fmt::Write as _;
 use std::io::{Read, Write};
@@ -85,6 +86,15 @@ fn push_tokens(buf: &mut String, tokens: i64) {
     let _ = if tokens < 1000 { write!(buf, "{tokens}") } else { write!(buf, "{}K", (tokens + 500) / 1000) };
 }
 
+fn push_minutes_up(buf: &mut String, ms: i64) {
+    push_duration(buf, (ms.saturating_add(59_999) / 60_000).saturating_mul(60_000));
+}
+
+/// Whether the prompt cache of `rec` has an expiry time and is still warm at `now`.
+pub fn cache_is_warm(rec: &StatuslineRecord, now: i64) -> bool {
+    rec.cache.as_ref().is_some_and(|c| c.warm != Some(false) && c.expires_at.is_some_and(|e| e > now))
+}
+
 /// The prompt cache countdown `kanjo statusline` prints on its own line:
 /// minutes until the cache expires, rounded up, and the tokens a cold resend
 /// writes, e.g. `cache 12m 123K` (green from 10 minutes left, yellow below),
@@ -93,14 +103,13 @@ pub fn render_cache(rec: &StatuslineRecord, opts: &RenderOptions) -> Option<Stri
     let cache = rec.cache.as_ref()?;
     let left = cache.expires_at?.saturating_sub(opts.now);
     let mut buf = String::with_capacity(32);
-    let color = if left <= 0 || cache.warm == Some(false) {
+    let color = if !cache_is_warm(rec, opts.now) {
         buf.push_str("cache expired");
         RED
     } else {
         buf.push_str("cache ");
-        let mins = left.saturating_add(59_999) / 60_000;
-        push_duration(&mut buf, mins.saturating_mul(60_000));
-        if mins >= 10 {
+        push_minutes_up(&mut buf, left);
+        if left > 9 * 60_000 {
             GREEN
         } else {
             YELLOW
@@ -111,6 +120,35 @@ pub fn render_cache(rec: &StatuslineRecord, opts: &RenderOptions) -> Option<Stri
         push_tokens(&mut buf, t);
     }
     Some(if opts.color { format!("{color}{buf}{RESET}") } else { buf })
+}
+
+/// Keep-warm of the session, behind the countdown of `render_cache`: `warm 3h12m left`
+/// while it holds the cache, `warm 4h` when it starts after this turn, `warm off`
+/// or `warm n/a`; `None` when switched off in Settings or over. With colour it
+/// links to `url`, a web address of printable ASCII.
+pub fn render_warm(warm: &SessionKeepWarm, url: Option<&str>, opts: &RenderOptions) -> Option<String> {
+    let mut buf = String::from("warm ");
+    match warm.state {
+        KeepWarmState::Holding => {
+            push_minutes_up(&mut buf, warm.until?.saturating_sub(opts.now));
+            buf.push_str(" left");
+        }
+        KeepWarmState::Ready => {
+            let _ = write!(buf, "{}h", warm.chosen_hours.unwrap_or(warm.default_hours));
+        }
+        KeepWarmState::Off => buf.push_str("off"),
+        KeepWarmState::Unavailable => buf.push_str("n/a"),
+        KeepWarmState::Disabled | KeepWarmState::Ended => return None,
+    }
+    if !opts.color {
+        return Some(buf);
+    }
+    let color = if warm.state == KeepWarmState::Holding { GREEN } else { DIM };
+    let web = |u: &&str| (u.starts_with("http://") || u.starts_with("https://")) && u.bytes().all(|b| b.is_ascii_graphic());
+    Some(match url.filter(web) {
+        Some(url) => format!("\x1b]8;;{url}\x1b\\{color}{buf}{RESET}\x1b]8;;\x1b\\"),
+        None => format!("{color}{buf}{RESET}"),
+    })
 }
 
 fn short_model(id: &str) -> &str {

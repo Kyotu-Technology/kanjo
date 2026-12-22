@@ -68,6 +68,7 @@ impl Env {
             .env_remove("LC_MESSAGES")
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
+            .env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("BROWSER");
@@ -955,11 +956,11 @@ fn keepalive_stands_down_when_a_later_stop_replaces_the_marker() {
 
     let stale = env.home.join("keepalive/crashed");
     std::fs::write(&stale, "1-1").unwrap();
-    let old = std::time::SystemTime::now() - Duration::from_secs(3 * 3600);
+    let old = std::time::SystemTime::now() - Duration::from_secs(4 * 3600);
     std::fs::File::options().write(true).open(&stale).unwrap().set_modified(old).unwrap();
     std::fs::write(env.home.join("keepalive/recent"), "1-2").unwrap();
     env.run_stdin(&["keepalive"], keepalive_payload("sess-5", "").as_bytes());
-    assert!(!stale.exists(), "markers older than two hours are pruned");
+    assert!(!stale.exists(), "markers older than three hours are pruned");
     assert!(env.home.join("keepalive/recent").exists());
 }
 
@@ -1004,4 +1005,266 @@ fn keepalive_agent_prints_the_waiting_rule() {
     assert_eq!(lines[0]["event"], "KeepaliveAgent");
     assert_eq!(lines[0]["agent_type"], "workflow-subagent");
     assert_eq!(lines[0]["session_id"], "sess-4");
+}
+
+const KEEP_WARM: &str = "[keepalive]\nsession = true\nkeep_warm = true\nkeep_warm_hours = 4\n";
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+fn stop_payload(session: &str, continued: bool) -> String {
+    serde_json::json!({"hook_event_name": "Stop", "session_id": session, "cwd": "/work/app", "stop_hook_active": continued,
+        "last_assistant_message": "secret text", "background_tasks": []})
+    .to_string()
+}
+
+impl Env {
+    fn cache_file(&self, name: &str) -> PathBuf {
+        let dir = self.home.join("cache-state");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(name)
+    }
+
+    fn cache_expires_in(&self, session: &str, secs: i64, ttl: &str) {
+        let state =
+            serde_json::json!({"expires_at": now_ms() + secs * 1000, "recache_tokens_if_cold": 80400, "ttl": ttl, "model_id": null});
+        std::fs::write(self.cache_file(&format!("{session}.json")), state.to_string()).unwrap();
+    }
+
+    fn idle_since(&self, session: &str) -> Option<i64> {
+        let bytes = std::fs::read(self.cache_file(&format!("{session}.idle"))).ok()?;
+        serde_json::from_slice::<Value>(&bytes).unwrap()["since"].as_i64()
+    }
+
+    /// Starts the keepalive hook with a delay of one second instead of 50 minutes.
+    fn keepalive(&self, payload: &str, vars: &[(&str, &str)]) -> std::process::Child {
+        let mut cmd = self.cmd(&["keepalive"]);
+        cmd.env("KANJO_KEEPALIVE_DELAY_SECS", "1").envs(vars.iter().copied());
+        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
+        child
+    }
+}
+
+/// The exit code and stderr of a hook that must end within 20 seconds.
+fn ended(mut child: std::process::Child) -> (Option<i32>, String) {
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(20) {
+            let _ = child.kill();
+            panic!("the hook still waits");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let o = child.wait_with_output().unwrap();
+    (o.status.code(), text(&o.stderr))
+}
+
+/// Lets the delay and a check pass and makes sure the hook still waits.
+fn still_waits(child: &mut std::process::Child) {
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(child.try_wait().unwrap().is_none(), "the hook ended early");
+}
+
+#[test]
+fn keep_warm_wakes_an_idle_session_before_its_cache_expires() {
+    let env = Env::new();
+    env.write_config(KEEP_WARM);
+    env.cache_expires_in("idle-1", 600, "1h");
+    let before = now_ms();
+    let (code, err) = ended(env.keepalive(&stop_payload("idle-1", false), &[]));
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("the user is away") && err.contains("reply with one word") && !err.contains("background work"), "{err}");
+    let wakes = wake_lines(&env);
+    assert_eq!(wakes.len(), 1);
+    assert_eq!((wakes[0]["session_id"].as_str(), wakes[0]["cwd"].as_str()), (Some("idle-1"), Some("/work/app")));
+    assert!(!wakes[0].to_string().contains("secret"));
+    assert!(!env.home.join("keepalive/idle-1").exists());
+    assert!(env.idle_since("idle-1").unwrap() >= before);
+
+    let mut agents: Value = serde_json::from_str(&stop_payload("idle-1", false)).unwrap();
+    agents["background_tasks"] = serde_json::json!([{"id": "t1", "type": "subagent"}]);
+    let (code, err) = ended(env.keepalive(&agents.to_string(), &[]));
+    assert_eq!(code, Some(2));
+    assert!(err.contains("background work is still running"), "the text for background work wins: {err}");
+}
+
+#[test]
+fn keep_warm_never_wakes_what_it_should_not() {
+    let env = Env::new();
+    env.write_config(KEEP_WARM);
+    let no_wake = |sid: &str, vars: &[(&str, &str)]| {
+        assert_eq!(ended(env.keepalive(&stop_payload(sid, true), vars)), (Some(0), String::new()), "{sid}");
+        assert!(!env.home.join("keepalive").join(sid).exists(), "{sid} leaves no marker");
+    };
+    env.cache_expires_in("cold", -1, "1h");
+    no_wake("cold", &[]);
+    env.cache_expires_in("short", 240, "5m");
+    no_wake("short", &[]);
+    no_wake("no-status-line", &[]);
+
+    env.cache_expires_in("nobody", 600, "1h");
+    no_wake("nobody", &[("CLAUDE_CODE_SESSION_ATTENDED", "0")]);
+    assert_eq!(env.idle_since("nobody"), None);
+
+    // These wait until the cache is too close to its expiry, 30 s before it.
+    env.cache_expires_in("over", 33, "1h");
+    std::fs::write(env.cache_file("over.idle"), format!(r#"{{"since":{}}}"#, now_ms() - 5 * 3_600_000)).unwrap();
+    no_wake("over", &[]);
+    env.cache_expires_in("off", 33, "1h");
+    std::fs::write(env.cache_file("off.warm"), r#"{"hours":0}"#).unwrap();
+    no_wake("off", &[]);
+
+    env.cache_expires_in("disabled", 600, "1h");
+    for config in ["", "[keepalive]\nkeep_warm = 3\n"] {
+        env.write_config(config);
+        no_wake("disabled", &[]);
+        assert_eq!(env.idle_since("disabled"), None);
+    }
+    assert!(wake_lines(&env).is_empty());
+}
+
+#[test]
+fn a_change_made_while_a_session_waits_takes_effect() {
+    let env = Env::new();
+    env.write_config(&KEEP_WARM.replace("= 4", "= 0"));
+    env.cache_expires_in("sess-1", 600, "1h");
+    let mut waiter = env.keepalive(&stop_payload("sess-1", false), &[]);
+    still_waits(&mut waiter);
+    assert!(ok(&env.run(&["warm", "3", "--session", "sess-1"])).contains("is kept warm until"));
+    assert_eq!(ended(waiter).0, Some(2));
+
+    ok(&env.run(&["warm", "off", "--session", "sess-1"]));
+    let mut waiter = env.keepalive(&stop_payload("sess-1", false), &[]);
+    still_waits(&mut waiter);
+    std::fs::write(env.home.join("config.toml"), "not a config").unwrap();
+    std::fs::remove_file(env.cache_file("sess-1.warm")).unwrap();
+    still_waits(&mut waiter);
+    env.run_stdin(&["keepalive"], br#"{"hook_event_name":"UserPromptSubmit","session_id":"sess-1","prompt":"secret"}"#);
+    assert_eq!(ended(waiter), (Some(0), String::new()));
+    assert_eq!(wake_lines(&env).len(), 1);
+}
+
+#[test]
+fn a_prompt_ends_the_wait_and_a_wake_turn_does_not_extend_the_hold() {
+    let env = Env::new();
+    env.write_config(&KEEP_WARM.replace("= 4", "= 0"));
+    env.cache_expires_in("sess-1", 600, "1h");
+    let prompt = br#"{"hook_event_name":"UserPromptSubmit","session_id":"sess-1","prompt":"secret"}"#;
+    let turn = |continued: bool| {
+        let waiter = env.keepalive(&stop_payload("sess-1", continued), &[]);
+        let start = Instant::now();
+        while !env.home.join("keepalive/sess-1").exists() && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let o = env.run_stdin(&["keepalive"], prompt);
+        assert!(o.status.success() && o.stdout.is_empty() && o.stderr.is_empty());
+        assert!(!env.home.join("keepalive/sess-1").exists());
+        assert_eq!(ended(waiter), (Some(0), String::new()));
+        env.idle_since("sess-1").unwrap()
+    };
+    let first = turn(false);
+    assert_eq!(turn(true), first);
+    assert!(turn(false) > first);
+    assert!(wake_lines(&env).is_empty());
+
+    env.run_stdin(&["hook"], br#"{"hook_event_name":"SessionEnd","session_id":"sess-1"}"#);
+    assert_eq!(env.idle_since("sess-1"), None);
+    assert!(env.cache_file("sess-1.json").exists());
+}
+
+#[test]
+fn background_keepalive_follows_its_own_switch() {
+    let env = Env::new();
+    let payload = keepalive_payload("sess-1", SUBAGENT_TASK);
+    env.write_config("[keepalive]\nsession = false\n");
+    assert_eq!(ended(env.keepalive(&payload, &[])), (Some(0), String::new()));
+    env.write_config("[keepalive]\nsession = true\n");
+    env.cache_expires_in("sess-1", 600, "1h");
+    assert_eq!(ended(env.keepalive(&payload, &[("CLAUDE_CODE_SESSION_ATTENDED", "0")])).0, Some(2), "agents of an unattended run count");
+    env.cache_expires_in("sess-1", -60, "1h");
+    assert_eq!(ended(env.keepalive(&payload, &[])).0, Some(0), "a cold cache is not written again");
+    assert_eq!(wake_lines(&env).len(), 1);
+}
+
+#[test]
+fn statusline_shows_keep_warm_behind_the_countdown() {
+    let env = Env::new();
+    let mut payload: Value = serde_json::from_str(PAYLOAD).unwrap();
+    payload["prompt_cache"] = serde_json::json!({"warm": true, "ttl": "1h", "expires_at": now_ms() / 1000 + 1770});
+    let cache_line = |payload: &Value, color: bool| {
+        let mut cmd = env.cmd(&["statusline"]);
+        if color {
+            cmd.env_remove("NO_COLOR");
+        }
+        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+        ok(&child.wait_with_output().unwrap()).lines().nth(1).unwrap_or_default().to_string()
+    };
+    assert_eq!(cache_line(&payload, false), "cache 30m", "nothing while keep-warm is switched off");
+    env.write_config(KEEP_WARM);
+    assert_eq!(cache_line(&payload, false), "cache 30m | warm 4h");
+    std::fs::write(env.cache_file("sess-1.idle"), format!(r#"{{"since":{}}}"#, now_ms() - 30_000)).unwrap();
+    std::fs::create_dir_all(env.home.join("keepalive")).unwrap();
+    std::fs::write(env.home.join("keepalive/sess-1"), "1-1").unwrap();
+    assert_eq!(cache_line(&payload, false), "cache 30m | warm 4h00m left");
+
+    let record = serde_json::json!({"pid": 1, "addr": "127.0.0.1:9", "url": "http://127.0.0.1:9/", "auth": true, "demo": false,
+        "instance": "i", "version": "test", "started_at": 1});
+    std::fs::write(env.home.join("server.json"), record.to_string()).unwrap();
+    assert!(!cache_line(&payload, true).contains("\x1b]8"), "no link to a server that is gone");
+    let server = std::fs::File::open(env.home.join("server.json")).unwrap();
+    server.lock_shared().unwrap();
+    let linked = "\x1b]8;;http://127.0.0.1:9/#/sessions/sess-1\x1b\\\x1b[32mwarm 4h00m left\x1b[0m\x1b]8;;\x1b\\";
+    assert!(cache_line(&payload, true).ends_with(linked), "{:?}", cache_line(&payload, true));
+    assert_eq!(cache_line(&payload, false), "cache 30m | warm 4h00m left", "no link without colour");
+    drop(server);
+
+    std::fs::write(env.cache_file("sess-1.warm"), r#"{"hours":0}"#).unwrap();
+    assert_eq!(cache_line(&payload, false), "cache 30m | warm off");
+    std::fs::remove_file(env.cache_file("sess-1.warm")).unwrap();
+    payload["prompt_cache"]["ttl"] = "5m".into();
+    assert_eq!(cache_line(&payload, false), "cache 30m | warm n/a");
+    payload["prompt_cache"]["warm"] = false.into();
+    assert_eq!(cache_line(&payload, false), "cache expired");
+}
+
+#[test]
+fn warm_shows_and_changes_keep_warm_of_a_session() {
+    let env = Env::new();
+    let refused = |args: &[&str], needle: &str| {
+        let o = env.run(args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        assert!(o.stdout.is_empty() && text(&o.stderr).contains(needle), "{args:?}: {}", text(&o.stderr));
+    };
+    env.cache_expires_in("sess-1", 600, "1h");
+    refused(&["warm", "4", "--session", "sess-1"], "switched off");
+    env.write_config(KEEP_WARM);
+    refused(&["warm"], "no session was named");
+    for id in ["unknown", "../config", "a b"] {
+        refused(&["warm", "4", "--session", id], "knows no session");
+    }
+    for hours in ["1", "8", "0", "4m", "x", ""] {
+        refused(&["warm", hours, "--session", "sess-1"], "2 to 7, off or default");
+    }
+    assert!(!env.cache_file("sess-1.warm").exists());
+
+    let inside = |args: &[&str]| env.cmd(args).env("CLAUDE_CODE_SESSION_ID", "sess-1").stdin(Stdio::null()).output().unwrap();
+    assert!(ok(&inside(&["warm"])).contains("4 h after the current turn (the default)"));
+    for (hours, chosen) in [("6", 6), ("5h", 5), ("off", 0)] {
+        let v = json(&inside(&["warm", hours, "--json"]));
+        assert_eq!((v["chosen_hours"].as_i64(), v["default_hours"].as_i64()), (Some(chosen), Some(4)), "{hours}");
+    }
+    assert!(ok(&inside(&["warm"])).contains("is not kept warm (chosen for this session)"));
+    assert!(ok(&inside(&["--lang", "pl", "warm"])).contains("nie jest podtrzymywany (wybrane dla tej sesji)"));
+    let v = json(&inside(&["warm", "default", "--json"]));
+    assert_eq!((v["state"].as_str(), &v["chosen_hours"]), (Some("ready"), &Value::Null));
+
+    std::fs::write(env.cache_file("sess-1.idle"), format!(r#"{{"since":{}}}"#, now_ms())).unwrap();
+    std::fs::create_dir_all(env.home.join("keepalive")).unwrap();
+    std::fs::write(env.home.join("keepalive/sess-1"), "1-1").unwrap();
+    let out = ok(&inside(&["warm", "3"]));
+    assert!(out.contains("(2 h 59 min left): 3 h after its last turn (chosen for this session)"), "{out}");
+    assert!(!env.home.join("kanjo.db").exists(), "the command opens no database");
 }

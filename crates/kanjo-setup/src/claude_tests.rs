@@ -344,16 +344,24 @@ fn a_relative_data_directory_is_named_absolutely() {
     assert!(home.is_absolute() && home.ends_with("relative/kanjo-data"), "{}", home.display());
 }
 
+const KEEPALIVE_OFF: KeepaliveRequest =
+    KeepaliveRequest { session: false, agents: false, cache_guard: false, keep_warm: false, keep_warm_hours: None };
+
+fn set_keepalive_as(e: &Env, req: KeepaliveRequest, exe: &str, version: Option<&str>) -> Result<KeepaliveReport> {
+    let mut cfg = Config::load(&e.paths).unwrap();
+    set_keepalive_with(&e.paths, &mut cfg, &req, Path::new(exe), version, None, Shell::Posix, 1_795_645_900_000)
+}
+
 fn keepalive(e: &Env, session: bool, agents: bool, version: Option<&str>) -> Result<KeepaliveReport> {
-    set_keepalive_with(
-        &e.paths,
-        &KeepaliveRequest { session, agents, cache_guard: false },
-        Path::new(EXE),
-        version,
-        None,
-        Shell::Posix,
-        1_795_645_900_000,
-    )
+    set_keepalive_as(e, KeepaliveRequest { session, agents, ..KEEPALIVE_OFF }, EXE, version)
+}
+
+fn keep_warm(e: &Env, session: bool, keep_warm: bool, hours: Option<u8>) -> Result<KeepaliveReport> {
+    set_keepalive_as(e, KeepaliveRequest { session, keep_warm, keep_warm_hours: hours, ..KEEPALIVE_OFF }, EXE, Some("2.1.348"))
+}
+
+fn keepalive_config(e: &Env) -> KeepaliveConfig {
+    Config::load(&e.paths).unwrap().keepalive
 }
 
 fn keepalive_count(v: &Value, event: &str, arg: &str) -> usize {
@@ -375,8 +383,13 @@ fn keepalive_parts_install_and_remove_on_their_own() {
     let v = json_of(&e);
     assert_eq!(kanjo_hook_count(&v, "Stop"), 1, "the session hook stays");
     assert!(v["hooks"]["Stop"].as_array().unwrap().contains(&json!({"hooks": [{
-        "type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive", "asyncRewake": true, "timeout": 3400
+        "type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive", "asyncRewake": true, "timeout": 7200
     }]})));
+    assert_eq!(
+        v["hooks"]["UserPromptSubmit"],
+        json!([{"hooks": [{"type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive"}]}]),
+        "a prompt ends the wait and needs no wake"
+    );
     assert!(v["hooks"].get("SubagentStart").is_none() && v.get("env").is_none());
     let st = status(&e.paths, &cfg).unwrap();
     assert!(st.keepalive && !st.keepalive_agents && st.session_hooks_installed());
@@ -456,19 +469,11 @@ fn keepalive_leaves_foreign_hooks_and_missing_files_alone() {
     let v = json_of(&e);
     assert_eq!(v["hooks"]["PreToolUse"], json!([{"matcher": "Bash", "hooks": [{"type": "command", "command": "/usr/local/bin/guard"}]}]));
     assert_eq!(v["hooks"]["Stop"][0], json!({"hooks": [{"type": "command", "command": "notify-send done"}]}));
-    let other = Path::new("/usr/local/bin/kanjo");
-    set_keepalive_with(
-        &e.paths,
-        &KeepaliveRequest { session: true, agents: true, cache_guard: false },
-        other,
-        None,
-        None,
-        Shell::Posix,
-        1_795_645_960_000,
-    )
-    .unwrap();
+    set_keepalive_as(&e, KeepaliveRequest { session: true, agents: true, ..KEEPALIVE_OFF }, "/usr/local/bin/kanjo", None).unwrap();
     let v = json_of(&e);
-    assert_eq!(keepalive_count(&v, "Stop", KEEPALIVE_ARG), 1, "a moved binary replaces its entry");
+    for ev in KEEPALIVE_EVENTS {
+        assert_eq!(keepalive_count(&v, ev, KEEPALIVE_ARG), 1, "a moved binary replaces its entry");
+    }
     assert_eq!(keepalive_count(&v, "SubagentStart", KEEPALIVE_AGENT_ARG), 1);
     assert!(text(&e).contains("'/usr/local/bin/kanjo' keepalive\""));
 }
@@ -498,16 +503,95 @@ fn session_hook_install_does_not_enable_keepalive_and_uninstall_removes_it() {
 }
 
 fn cache_guard(e: &Env, on: bool) -> KeepaliveReport {
-    set_keepalive_with(
-        &e.paths,
-        &KeepaliveRequest { session: false, agents: false, cache_guard: on },
-        Path::new(EXE),
-        None,
-        None,
-        Shell::Posix,
-        1_795_645_900_000,
-    )
-    .unwrap()
+    set_keepalive_as(e, KeepaliveRequest { cache_guard: on, ..KEEPALIVE_OFF }, EXE, None).unwrap()
+}
+
+#[test]
+fn keep_warm_alone_installs_the_waiting_hook_and_saves_its_hours() {
+    let e = env(Some(FOREIGN_HOOKS));
+    let r = keep_warm(&e, false, true, Some(6)).unwrap();
+    assert!(r.changed && r.keep_warm && !r.keepalive && !r.keepalive_agents);
+    let v = json_of(&e);
+    for ev in KEEPALIVE_EVENTS {
+        assert_eq!(keepalive_count(&v, ev, KEEPALIVE_ARG), 1, "{ev}");
+    }
+    assert_eq!(keepalive_config(&e), KeepaliveConfig { session: false, keep_warm: true, keep_warm_hours: 6 });
+    let cfg = Config::load(&e.paths).unwrap();
+    let st = status(&e.paths, &cfg).unwrap();
+    assert!(st.keep_warm && !st.keepalive);
+    let hs = crate::hook_status(&e.paths, &cfg);
+    assert_eq!((hs.keep_warm_installed, hs.keep_warm_hours, hs.keepalive_installed), (true, 6, false));
+
+    assert!(!keep_warm(&e, false, true, None).unwrap().changed);
+    assert_eq!(keepalive_config(&e).keep_warm_hours, 6, "no hours in the request keep the ones set");
+    keep_warm(&e, false, true, Some(0)).unwrap();
+    assert_eq!(keepalive_config(&e).keep_warm_hours, 0);
+}
+
+#[test]
+fn the_session_part_and_keep_warm_share_one_hook() {
+    let e = env(Some(FOREIGN_HOOKS));
+    keep_warm(&e, true, true, None).unwrap();
+    let both = text(&e);
+    assert_eq!(keepalive_count(&json_of(&e), "Stop", KEEPALIVE_ARG), 1);
+    for (session, warm) in [(true, false), (false, true)] {
+        let r = keep_warm(&e, session, warm, None).unwrap();
+        assert_eq!((r.changed, r.keepalive, r.keep_warm), (false, session, warm));
+        assert_eq!(text(&e), both, "the other part still needs the hook");
+        let st = status(&e.paths, &Config::load(&e.paths).unwrap()).unwrap();
+        assert_eq!((st.keepalive, st.keep_warm), (session, warm));
+    }
+    keep_warm(&e, false, false, None).unwrap();
+    assert_eq!(text(&e), FOREIGN_HOOKS);
+}
+
+#[test]
+fn switching_the_waiting_hook_off_leaves_the_other_prompt_hooks() {
+    let own = json!({"hooks": [{"type": "command", "command": "/usr/local/bin/lint-prompt"}]});
+    let e = env(Some(&json!({"hooks": {"UserPromptSubmit": [own]}}).to_string()));
+    cache_guard(&e, true);
+    let guarded = json_of(&e);
+    let on = KeepaliveRequest { session: true, keep_warm: true, cache_guard: true, ..KEEPALIVE_OFF };
+    set_keepalive_as(&e, on, EXE, Some("2.1.348")).unwrap();
+    assert_eq!(json_of(&e)["hooks"]["UserPromptSubmit"].as_array().unwrap().len(), 3);
+    cache_guard(&e, true);
+    assert_eq!(json_of(&e), guarded);
+}
+
+#[test]
+fn refused_keep_warm_changes_nothing() {
+    let e = env(Some(FOREIGN_HOOKS));
+    for hours in [1, 8, 255] {
+        assert!(matches!(keep_warm(&e, false, true, Some(hours)), Err(Error::Invalid(_))), "{hours}");
+    }
+    for version in [None, Some("2.1.332")] {
+        let err = set_keepalive_as(&e, KeepaliveRequest { keep_warm: true, ..KEEPALIVE_OFF }, EXE, version).unwrap_err();
+        assert!(matches!(err, Error::Invalid(ref m) if m.contains(MIN_CC_KEEPALIVE)), "{version:?}: {err}");
+    }
+    assert_eq!(text(&e), FOREIGN_HOOKS);
+    assert!(!e.paths.config_file().exists());
+}
+
+#[test]
+fn a_keepalive_installed_before_the_config_section_still_counts() {
+    let old = json!({"hooks": {"Stop": [{"hooks": [{
+        "type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive", "asyncRewake": true, "timeout": 3400
+    }]}]}});
+    let e = env(Some(&old.to_string()));
+    fs::create_dir_all(&e.paths.home).unwrap();
+    fs::write(e.paths.config_file(), "[server]\nport = 4747\n").unwrap();
+    let st = status(&e.paths, &Config::load(&e.paths).unwrap()).unwrap();
+    assert!(st.keepalive && !st.keep_warm);
+}
+
+#[test]
+fn uninstall_removes_the_waiting_hook_and_switches_keep_warm_off() {
+    let e = env(Some(FOREIGN_HOOKS));
+    keep_warm(&e, true, true, Some(6)).unwrap();
+    let mut cfg = Config::load(&e.paths).unwrap();
+    uninstall(&e, &mut cfg, EXE);
+    assert_eq!(text(&e), FOREIGN_HOOKS);
+    assert!(!keepalive_config(&e).keep_warm);
 }
 
 #[test]
