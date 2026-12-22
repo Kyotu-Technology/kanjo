@@ -15,7 +15,7 @@ use kanjo_core::pricing::PriceTable;
 use kanjo_core::spool::{self, HookRecord, SpoolRecord};
 use kanjo_core::statusline::{StatuslineInput, StatuslineRecord};
 use kanjo_setup::server_file;
-use kanjo_setup::statusline::{cache_is_warm, render, render_cache, render_warm, run_chain, RenderOptions};
+use kanjo_setup::statusline::{cache_is_warm, render, render_cache, render_warm, run_chain, RenderOptions, CHAIN_ENV};
 use serde::de::{IgnoredAny, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::io::{IsTerminal, Read, Write};
@@ -67,7 +67,9 @@ pub fn statusline(home: Option<PathBuf>, claude_dir: Option<PathBuf>, no_color: 
         None => Config::default(),
     };
     let record = StatuslineInput::parse(&input).ok().and_then(|i| i.to_record(now)).map(SpoolRecord::Statusline);
-    if let (Some(paths), Some(SpoolRecord::Statusline(r))) = (&paths, &record) {
+    // Run by the chained command: the outer run records the payload and prints the cache line, this one only Kanjo's line.
+    let nested = std::env::var_os(CHAIN_ENV).is_some();
+    if let (false, Some(paths), Some(SpoolRecord::Statusline(r))) = (nested, &paths, &record) {
         let mut spooled = r.clone();
         if !config.statusline.capture_titles {
             spooled.session_name = None;
@@ -92,7 +94,7 @@ pub fn statusline(home: Option<PathBuf>, claude_dir: Option<PathBuf>, no_color: 
         Some(SpoolRecord::Statusline(r)) => render(r, &opts),
         _ => render(&StatuslineRecord::default(), &opts),
     };
-    let chain = config.statusline.chain_command.as_deref().map(str::trim).filter(|c| !c.is_empty());
+    let chain = config.statusline.chain_command.as_deref().map(str::trim).filter(|c| !nested && !c.is_empty());
     let line = match chain.and_then(|cmd| run_chain(cmd, &input, CHAIN_TIMEOUT)) {
         Some(out) if config.statusline.show_segment => format!("{}  {out}", own()),
         Some(out) => out,
@@ -100,7 +102,7 @@ pub fn statusline(home: Option<PathBuf>, claude_dir: Option<PathBuf>, no_color: 
     };
     let line = if line.trim().is_empty() { FALLBACK.to_string() } else { line };
     let cache_line = match &record {
-        Some(SpoolRecord::Statusline(r)) => {
+        Some(SpoolRecord::Statusline(r)) if !nested => {
             render_cache(r, &opts).map(|line| match paths.as_ref().and_then(|p| warm_segment(p, &config.keepalive, r, &opts)) {
                 Some(warm) => format!("{line} | {warm}"),
                 None => line,

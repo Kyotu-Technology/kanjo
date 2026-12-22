@@ -8,6 +8,11 @@ All notable changes to this project are documented in this file. The format foll
 
 - Prompt cache keepalive, workflow agents: the instruction now says that the 240 seconds are for a whole reply, the waits of all its calls added up. Agents kept to the limit in each call but sent several in one reply, which run one after another, so their 5-minute cache still expired.
 
+### Fixed
+
+- Status line in chain mode: a status line command that runs `kanjo statusline` itself no longer starts an endless loop. Installing the integration saved such a wrapper script as the previous status line, Kanjo and the script then ran each other, and every refresh added thousands of processes that outlived the 2-second limit. The inner run now prints only Kanjo's line.
+- A chained status line command that passes the 2-second limit is ended together with the processes it started, not only its shell.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

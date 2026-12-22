@@ -256,6 +256,28 @@ fn statusline_passes_the_chained_output_through() {
     assert!(!out.trim().is_empty() && !out.contains("chained"), "a failing chain falls back to Kanjo's line: {out}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_chained_wrapper_that_runs_kanjo_does_not_loop() {
+    let env = Env::new();
+    let plain = ok(&env.run_stdin(&["statusline"], PAYLOAD.as_bytes()));
+    let runs = env.root.join("runs");
+    let wrapper = env.root.join("wrapper.sh");
+    // The limit ends the loop when the guard under test is missing.
+    let script = format!(
+        "echo run >> '{runs}'\n[ $(wc -l < '{runs}') -gt 5 ] && exit 1\n'{kanjo}' statusline | sed 's/$/ + mine/'\n",
+        runs = runs.display(),
+        kanjo = env!("CARGO_BIN_EXE_kanjo"),
+    );
+    std::fs::write(&wrapper, script).unwrap();
+    env.write_config(&format!("[statusline]\nchain_command = \"sh '{}'\"\n", wrapper.display()));
+
+    let out = ok(&env.run_stdin(&["statusline"], PAYLOAD.as_bytes()));
+    assert_eq!(out.trim_end(), format!("{} + mine", plain.trim_end()));
+    assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 1);
+    assert_eq!(env.spool_lines().len(), 2, "one record for each status update, none for the nested run");
+}
+
 #[test]
 fn statusline_prints_the_cache_countdown_and_leaves_the_cache_state() {
     let env = Env::new();
