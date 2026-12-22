@@ -50,7 +50,7 @@ Opus | $1.23 | 5h 42% 59m | 7d 63% 2d23h
 
 When Claude Code reports when the prompt cache expires, the status line prints a second line with a countdown, such as `cache 12m 123K` (minutes left and the tokens a cold resend would write; green from 10 minutes, yellow below) or `cache expired 80K` in red. This line is printed in chain mode too, and the first line then has no cache segment. With [keep-warm](#keep-warm) switched on, its state follows on the same line.
 
-If you already use a status line of your own, Kanjo goes in front of it in chain mode: it records the payload, then runs your command with the same input and shows its output, so your status line keeps working.
+If you already use a status line of your own, Kanjo goes in front of it in chain mode: it records the payload, then runs your command with the same input and shows its output, so your status line keeps working. Your command can run `kanjo statusline` itself, for example to add something to Kanjo's line: that inner run prints only Kanjo's line, and records and chains nothing. A command that takes longer than 2 seconds is ended together with the processes it started, and Kanjo's own line is shown.
 
 ### Prompt cache keepalive
 

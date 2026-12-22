@@ -4,7 +4,7 @@ use kanjo_core::api::{KeepWarmState, SessionKeepWarm};
 use kanjo_core::statusline::{StatuslineRecord, WindowRecord};
 use std::fmt::Write as _;
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,6 +14,8 @@ const GREEN: &str = "\x1b[32m";
 const YELLOW: &str = "\x1b[33m";
 const RED: &str = "\x1b[31m";
 const DIM: &str = "\x1b[2m";
+/// Set for the chained command, so a `kanjo statusline` it runs does not chain again.
+pub const CHAIN_ENV: &str = "KANJO_STATUSLINE_CHAIN";
 /// How long `run_chain` waits for stdout to close after the command exited.
 const EXIT_GRACE: Duration = Duration::from_millis(50);
 /// Columns Claude Code keeps around the status line.
@@ -270,19 +272,45 @@ fn shell_command(command: &str) -> Command {
     c
 }
 
-/// Runs the user's previous statusLine command through the platform shell with
-/// the original payload on stdin and returns its stdout without trailing
-/// newlines. `None` when it cannot start, exits unsuccessfully, prints nothing
-/// or runs past `timeout` (it is then killed), so Kanjo's own line is shown instead.
-pub fn run_chain(command: &str, payload: &[u8], timeout: Duration) -> Option<String> {
-    let deadline = Instant::now() + timeout;
-    let mut cmd = shell_command(command);
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+fn hide_window(cmd: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(crate::CREATE_NO_WINDOW);
     }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+/// Ends the command and what it started: its process group, on Windows its process tree.
+fn kill_tree(child: &mut Child) {
+    let pid = child.id().to_string();
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("taskkill");
+        c.args(["/PID", &pid, "/T", "/F"]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", "kill -s KILL -- \"-$0\"", &pid]);
+        c
+    };
+    hide_window(&mut cmd);
+    let _ = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Runs the user's previous statusLine command through the platform shell with
+/// the original payload on stdin and returns its stdout without trailing
+/// newlines. `None` when it cannot start, exits unsuccessfully, prints nothing
+/// or runs past `timeout` (it is then killed with what it started), so Kanjo's own line is shown instead.
+pub fn run_chain(command: &str, payload: &[u8], timeout: Duration) -> Option<String> {
+    let deadline = Instant::now() + timeout;
+    let mut cmd = shell_command(command);
+    cmd.env(CHAIN_ENV, "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    hide_window(&mut cmd);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd.spawn().ok()?;
 
     if let Some(mut stdin) = child.stdin.take() {
@@ -311,8 +339,7 @@ pub fn run_chain(command: &str, payload: &[u8], timeout: Duration) -> Option<Str
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(2)),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_tree(&mut child);
                 return None;
             }
         }

@@ -203,4 +203,14 @@ mod chain {
         assert_eq!(run_chain("(sleep 5; echo late) & echo early", b"{}", Duration::from_secs(3)).as_deref(), Some("early"));
         assert!(start.elapsed() < Duration::from_millis(1000), "{:?}", start.elapsed());
     }
+
+    #[test]
+    fn the_timeout_ends_what_the_command_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let survived = dir.path().join("survived");
+        let cmd = format!("(sleep 1; echo x > '{}') | cat; true", survived.display());
+        assert_eq!(run_chain(&cmd, b"{}", Duration::from_millis(200)), None);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!survived.exists());
+    }
 }
