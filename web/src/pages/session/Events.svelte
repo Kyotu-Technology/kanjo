@@ -9,7 +9,7 @@
   }
   let { events }: Props = $props();
 
-  type Item = { key: string; ts: number; title: string; sub: string | null; quiet: boolean };
+  type Item = { ts: number; title: string; sub: string | null; quiet: boolean };
   const lookup = (prefix: string, code: string) => {
     const s = tk(`${prefix}.${code}`);
     return s.startsWith('pages.') ? code : s;
@@ -22,7 +22,6 @@
       const first = stops[0].ts;
       const last = stops[stops.length - 1].ts;
       out.push({
-        key: `stop-${first}`,
         ts: first,
         title: stops.length === 1 ? t('pages.session.events.name.Stop') : tn('pages.session.events.answers', stops.length),
         sub: stops.length === 1 ? null : `${fmt.time(first)} - ${fmt.time(last)}`,
@@ -37,7 +36,6 @@
       }
       flush();
       out.push({
-        key: `${e.event}-${e.ts}`,
         ts: e.ts,
         title: lookup('pages.session.events.name', e.event),
         sub: e.source ? lookup('pages.session.events.source', e.source) : null,
@@ -55,7 +53,7 @@
     <p class="sub">{t('pages.session.events.none')}</p>
   {:else}
     <ol class="tl">
-      {#each items as it (it.key)}
+      {#each items as it, i (i)}
         <li class:quiet={it.quiet}>
           <span class="time">{fmt.time(it.ts)}</span>
           <span class="dot" aria-hidden="true"></span>

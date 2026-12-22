@@ -25,7 +25,7 @@
 <Card title={t('pages.insights.anomalies')} subtitle={t('pages.insights.cache_box.causes_sub')} {refreshing}>
   {#if items.length}
     <ul class="list">
-      {#each items as a (a.kind + a.ts)}
+      {#each items as a, i (i)}
         <li>
           <span class="icon" aria-hidden="true"><Icon name={a.kind === 'cost_spike' ? 'chart' : a.kind === 'agent_loop' ? 'refresh' : 'bolt'} size={18} /></span>
           <div class="text">

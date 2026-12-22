@@ -14,6 +14,10 @@ All notable changes to this project are documented in this file. The format foll
 - Prices for Claude Opus 5.6 and Sonnet 5.6, from Anthropic's pricing page (price table 2026-12-22; the other prices are unchanged). New requests are priced at once; `kanjo pricing reset` also prices those stored before the update, unless you use an imported price table, which it switches off.
 - Cold-resend confirmation (beta, off by default): a switch in Settings, "confirm before a cold resend", adds a `UserPromptSubmit` hook (`kanjo cache-guard`). When the prompt cache of the session has expired and a resend would write at least 50,000 tokens, the first prompt is held with the time since expiry, the tokens and an estimated cost; sending it again within 2 minutes passes. Runs nobody attends (`claude -p`, the Agent SDK) are never held, and neither are the messages Claude Code sends itself: reports of background tasks and workflows, messages from other sessions, and any prompt while background work or a scheduled prompt (`/loop`) is pending. The hook reads the prompt only to recognise such a message by its first tag, and stores none of it.
 
+### Fixed
+
+- The page of a session and Insights open again when two events of a session share a millisecond (agents started together) or when the same model hint applies to several models. Two list rows with the same key stopped the whole page.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added
