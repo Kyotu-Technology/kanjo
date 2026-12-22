@@ -933,7 +933,7 @@ fn background_work_that_never_ends_is_not_waited_on_past_the_longest_hold() {
     let payload = keepalive_payload("sess-2", SUBAGENT_TASK).replace(r#""cwd""#, r#""stop_hook_active":true,"cwd""#);
     for (hours, code) in [(13, 0), (11, 2)] {
         let since = now_ms() - hours * 3_600_000;
-        std::fs::write(env.cache_file("sess-2.idle"), format!(r#"{{"since":{since}}}"#)).unwrap();
+        std::fs::write(env.cache_file("sess-2.idle"), format!(r#"{{"since":{since},"woken":true}}"#)).unwrap();
         assert_eq!(ended(env.keepalive(&payload, &[])).0, Some(code), "{hours} h");
     }
     assert_eq!(wake_lines(&env).len(), 1);
@@ -1118,11 +1118,10 @@ fn keep_warm_never_wakes_what_it_should_not() {
 
     env.cache_expires_in("nobody", 600, "1h");
     no_wake("nobody", &[("CLAUDE_CODE_SESSION_ATTENDED", "0")]);
-    assert_eq!(env.idle_since("nobody"), None);
 
     // These wait until the cache is too close to its expiry, 30 s before it.
     env.cache_expires_in("over", 33, "1h");
-    std::fs::write(env.cache_file("over.idle"), format!(r#"{{"since":{}}}"#, now_ms() - 5 * 3_600_000)).unwrap();
+    std::fs::write(env.cache_file("over.idle"), format!(r#"{{"since":{},"woken":true}}"#, now_ms() - 5 * 3_600_000)).unwrap();
     no_wake("over", &[]);
     env.cache_expires_in("off", 33, "1h");
     std::fs::write(env.cache_file("off.warm"), r#"{"hours":0}"#).unwrap();
@@ -1132,7 +1131,6 @@ fn keep_warm_never_wakes_what_it_should_not() {
     for config in ["", "[keepalive]\nkeep_warm = 3\n"] {
         env.write_config(config);
         no_wake("disabled", &[]);
-        assert_eq!(env.idle_since("disabled"), None);
     }
     assert!(wake_lines(&env).is_empty());
 }
@@ -1153,33 +1151,65 @@ fn a_change_made_while_a_session_waits_takes_effect() {
     std::fs::write(env.home.join("config.toml"), "not a config").unwrap();
     std::fs::remove_file(env.cache_file("sess-1.warm")).unwrap();
     still_waits(&mut waiter);
-    env.run_stdin(&["keepalive"], br#"{"hook_event_name":"UserPromptSubmit","session_id":"sess-1","prompt":"secret"}"#);
+    env.run_stdin(&["hook"], br#"{"hook_event_name":"SessionEnd","session_id":"sess-1"}"#);
     assert_eq!(ended(waiter), (Some(0), String::new()));
     assert_eq!(wake_lines(&env).len(), 1);
 }
 
 #[test]
-fn a_prompt_ends_the_wait_and_a_wake_turn_does_not_extend_the_hold() {
+fn a_running_turn_is_not_woken_and_one_without_a_stop_event_resumes_the_wait() {
     let env = Env::new();
-    env.write_config(&KEEP_WARM.replace("= 4", "= 0"));
+    env.write_config(KEEP_WARM);
     env.cache_expires_in("sess-1", 600, "1h");
-    let prompt = br#"{"hook_event_name":"UserPromptSubmit","session_id":"sess-1","prompt":"secret"}"#;
-    let turn = |continued: bool| {
-        let waiter = env.keepalive(&stop_payload("sess-1", continued), &[]);
+    let send = |event: &str| {
+        let payload = format!(r#"{{"hook_event_name":"{event}","session_id":"sess-1","prompt":"secret"}}"#);
+        let o = env.run_stdin(&["keepalive"], payload.as_bytes());
+        assert!(o.status.success() && o.stdout.is_empty() && o.stderr.is_empty(), "{event}");
+    };
+    let state = || json(&env.run(&["warm", "--session", "sess-1", "--json"]))["state"].clone();
+    let marker = env.home.join("keepalive/sess-1");
+    for end in ["Interrupt", "StopFailure"] {
+        let mut waiter = env.keepalive(&stop_payload("sess-1", false), &[("KANJO_KEEPALIVE_DELAY_SECS", "3")]);
         let start = Instant::now();
-        while !env.home.join("keepalive/sess-1").exists() && start.elapsed() < Duration::from_secs(10) {
+        while !marker.exists() && start.elapsed() < Duration::from_secs(2) {
             std::thread::sleep(Duration::from_millis(20));
         }
-        let o = env.run_stdin(&["keepalive"], prompt);
-        assert!(o.status.success() && o.stdout.is_empty() && o.stderr.is_empty());
-        assert!(!env.home.join("keepalive/sess-1").exists());
-        assert_eq!(ended(waiter), (Some(0), String::new()));
+        send(end);
+        assert_eq!(state(), "holding", "nothing to resume");
+        send("UserPromptSubmit");
+        send("UserPromptSubmit");
+        assert_eq!(state(), "ready");
+        std::thread::sleep(Duration::from_secs(3));
+        still_waits(&mut waiter);
+        send(end);
+        assert_eq!(ended(waiter).0, Some(2), "{end}");
+        send("UserPromptSubmit");
+        assert!(!marker.exists(), "a prompt without a waiter leaves no marker");
+    }
+
+    let waiter = env.keepalive(&stop_payload("sess-1", false), &[("KANJO_KEEPALIVE_DELAY_SECS", "30")]);
+    while !marker.exists() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    env.run_stdin(&["hook"], br#"{"hook_event_name":"SessionStart","source":"compact","session_id":"sess-1"}"#);
+    assert!(marker.exists());
+    env.run_stdin(&["hook"], br#"{"hook_event_name":"SessionStart","source":"resume","session_id":"sess-1"}"#);
+    assert_eq!(ended(waiter), (Some(0), String::new()), "a resumed session has no waiter");
+    assert_eq!(state(), "ready");
+}
+
+#[test]
+fn wake_turns_do_not_extend_the_hold_and_other_turns_do() {
+    let env = Env::new();
+    env.write_config(KEEP_WARM);
+    env.cache_expires_in("sess-1", 600, "1h");
+    let turn = |continued: bool| {
+        assert_eq!(ended(env.keepalive(&stop_payload("sess-1", continued), &[])).0, Some(2));
         env.idle_since("sess-1").unwrap()
     };
     let first = turn(false);
-    assert_eq!(turn(true), first);
+    assert_eq!((turn(true), turn(true)), (first, first));
     assert!(turn(false) > first);
-    assert!(wake_lines(&env).is_empty());
 
     env.run_stdin(&["hook"], br#"{"hook_event_name":"SessionEnd","session_id":"sess-1"}"#);
     assert_eq!(env.idle_since("sess-1"), None);
@@ -1192,6 +1222,7 @@ fn background_keepalive_follows_its_own_switch() {
     let payload = keepalive_payload("sess-1", SUBAGENT_TASK);
     env.write_config("[keepalive]\nsession = false\n");
     assert_eq!(ended(env.keepalive(&payload, &[])), (Some(0), String::new()));
+    assert_eq!(env.idle_since("sess-1"), None, "nothing is on, nothing is stored");
     env.write_config("[keepalive]\nsession = true\n");
     env.cache_expires_in("sess-1", 600, "1h");
     assert_eq!(ended(env.keepalive(&payload, &[("CLAUDE_CODE_SESSION_ATTENDED", "0")])).0, Some(2), "agents of an unattended run count");
@@ -1263,7 +1294,7 @@ fn warm_shows_and_changes_keep_warm_of_a_session() {
     assert!(!env.cache_file("sess-1.warm").exists());
 
     let inside = |args: &[&str]| env.cmd(args).env("CLAUDE_CODE_SESSION_ID", "sess-1").stdin(Stdio::null()).output().unwrap();
-    assert!(ok(&inside(&["warm"])).contains("4 h after the current turn (the default)"));
+    assert!(ok(&inside(&["warm"])).contains("4 h after the next turn ends (the default)"));
     for (hours, chosen) in [("6", 6), ("5h", 5), ("off", 0)] {
         let v = json(&inside(&["warm", hours, "--json"]));
         assert_eq!((v["chosen_hours"].as_i64(), v["default_hours"].as_i64()), (Some(chosen), Some(4)), "{hours}");

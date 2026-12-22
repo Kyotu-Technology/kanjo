@@ -713,8 +713,8 @@ pub fn warm(app: &App, hours: Option<&str>, session: Option<String>) -> CliResul
         ),
         KeepWarmState::Ready => tr!(
             lang,
-            "The cache of this session will be kept warm for {hours} h after the current turn ({origin}).",
-            "Cache tej sesji będzie podtrzymywany przez {hours} h po bieżącej turze ({origin})."
+            "The cache of this session will be kept warm for {hours} h after the next turn ends ({origin}).",
+            "Cache tej sesji będzie podtrzymywany przez {hours} h od końca następnej tury ({origin})."
         ),
         KeepWarmState::Off | KeepWarmState::Disabled => tr!(
             lang,

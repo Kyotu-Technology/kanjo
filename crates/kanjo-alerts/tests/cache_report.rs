@@ -100,6 +100,29 @@ fn ttl_class_follows_the_latest_cache_write() {
 }
 
 #[test]
+fn time_away_counts_from_the_last_request_no_wake_caused() {
+    let t = store();
+    let p = t.project("shop");
+    let s = NOW - 2 * DAY_MS;
+    for (session, back) in [("within", 11 * HOUR), ("beyond", 13 * HOUR)] {
+        t.insert(&req(p, session, s, 0, 0, 30_000));
+        for n in 1..=4 {
+            let wake = s + n * 50 * MIN;
+            t.store
+                .write(|c| {
+                    Ok(c.execute("INSERT INTO session_events (ts, session_id, event) VALUES (?1, ?2, 'KeepaliveWake')", (wake, session))?)
+                })
+                .unwrap();
+            t.insert(&req(p, session, wake + 10_000, 30_000, 0, 100));
+        }
+        t.insert(&req(p, session, s + back, 0, 0, 30_000));
+    }
+    let r = report(&t);
+    only(&r, ExpiryKind::MainIdle, 2);
+    assert_eq!(r.expiries[2].preventable, 1);
+}
+
+#[test]
 fn keep_warm_prevents_idle_expiries_of_a_one_hour_cache_within_its_longest_hold() {
     let t = store();
     let p = t.project("shop");

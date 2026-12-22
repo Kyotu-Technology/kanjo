@@ -11,12 +11,13 @@ use kanjo_core::api::{CacheDay, CacheExpiry, CacheReport, ExpiryGroup, ExpiryKin
 use kanjo_core::model::TokenCounts;
 use kanjo_core::pricing;
 use kanjo_core::settings::Settings;
+use kanjo_core::spool::KEEPALIVE_WAKE;
 use kanjo_core::time::DAY_MS;
 use kanjo_core::{Ctx, Result, Store};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 
-/// An idle session that came back within this could have been kept warm.
+/// An idle session whose user came back within this could have been kept warm.
 const LONGEST_HOLD_MS: i64 = kanjo_core::keep_warm::MAX_HOURS as i64 * kanjo_core::time::HOUR_MS;
 
 const KINDS: [ExpiryKind; 3] = [ExpiryKind::MainWaiting, ExpiryKind::Agent, ExpiryKind::MainIdle];
@@ -50,6 +51,8 @@ impl Sums {
 #[derive(Default)]
 struct Thread {
     last_ts: Option<i64>,
+    /// The latest request that no keep-warm wake caused.
+    last_own_ts: Option<i64>,
     /// Class of the latest cache write: true for 1 hour, false for 5 minutes.
     one_hour: Option<bool>,
     /// Cache read plus cache writes of the latest request.
@@ -58,6 +61,7 @@ struct Thread {
 
 struct Found {
     project_id: i64,
+    preventable: bool,
     expiry: CacheExpiry,
 }
 
@@ -76,6 +80,13 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
         d = ctx.day_shift(d, 1);
     }
     let (mut all, mut today_sums, mut week_sums) = (Sums::default(), Sums::default(), Sums::default());
+
+    let mut wakes: HashMap<String, Vec<i64>> = HashMap::new();
+    let mut events = conn.prepare("SELECT session_id, ts FROM session_events WHERE event = ?1 AND ts <= ?2")?;
+    let mut rows = events.query(params![KEEPALIVE_WAKE, ctx.now])?;
+    while let Some(r) = rows.next()? {
+        wakes.entry(r.get(0)?).or_default().push(r.get(1)?);
+    }
 
     let mut stmt = conn.prepare(
         "SELECT session_id, project_id, ts, model, input, cache_read, cache_write_5m, cache_write_1h, is_sidechain, agent_id, agent_type
@@ -128,8 +139,10 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
                 let as_read = prices.cost(&model, &TokenCounts { cache_read: writes, ..Default::default() });
                 day.expiries += 1;
                 day.rewritten_tokens += writes;
+                let away = ts - thread.last_own_ts.unwrap_or(prev);
                 found.push(Found {
                     project_id: r.get(1)?,
+                    preventable: kind != ExpiryKind::MainIdle || (ttl == CACHE_TTL_1H_MS && away <= LONGEST_HOLD_MS),
                     expiry: CacheExpiry {
                         ts,
                         session_id: session.clone(),
@@ -145,6 +158,10 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
             }
         }
         thread.last_ts = Some(ts);
+        let woken = |w: &i64| (0..=KEEPALIVE_TURN_MS).contains(&(ts - w));
+        if side || !wakes.get(&session).is_some_and(|ws| ws.iter().any(woken)) {
+            thread.last_own_ts = Some(ts);
+        }
         thread.cached = read + writes;
         if w1h > 0 {
             thread.one_hour = Some(true);
@@ -161,14 +178,9 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
         .map(|kind| {
             let of: Vec<&CacheExpiry> = found.iter().map(|f| &f.expiry).filter(|e| e.kind == *kind).collect();
             let sessions: HashSet<&str> = of.iter().map(|e| e.session_id.as_str()).collect();
-            let count = of.len() as i64;
-            let preventable = match kind {
-                ExpiryKind::MainIdle => of.iter().filter(|e| e.ttl_ms == CACHE_TTL_1H_MS && e.gap_ms <= LONGEST_HOLD_MS).count() as i64,
-                _ => count,
-            };
             ExpiryGroup {
                 kind: *kind,
-                count,
+                count: of.len() as i64,
                 sessions: sessions.len() as i64,
                 rewritten_tokens: of.iter().map(|e| e.rewritten_tokens).sum(),
                 cost_usd_estimate: of.iter().try_fold(0.0, |a, e| e.cost_usd_estimate.map(|c| a + c)),
@@ -177,7 +189,7 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
                     ExpiryKind::Agent => Some("agents".into()),
                     ExpiryKind::MainIdle => Some("keep_warm".into()),
                 },
-                preventable,
+                preventable: found.iter().filter(|f| f.expiry.kind == *kind && f.preventable).count() as i64,
             }
         })
         .collect();
@@ -187,7 +199,7 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
     let mut label = conn.prepare(&format!("SELECT COALESCE({}, '') FROM projects p WHERE p.id = ?1", label_sql(redact)))?;
     let mut labels: HashMap<i64, String> = HashMap::new();
     let mut recent_expiries = Vec::with_capacity(found.len());
-    for Found { project_id, mut expiry } in found {
+    for Found { project_id, mut expiry, .. } in found {
         expiry.project = match labels.get(&project_id) {
             Some(l) => l.clone(),
             None => {

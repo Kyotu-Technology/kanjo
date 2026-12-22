@@ -15,7 +15,7 @@ export default {
       one: 'In the last {days} days the prompt cache expired once and about {tokens} tokens were written again.',
       other: 'In the last {days} days the prompt cache expired {count} times and about {tokens} tokens were written again.',
     }),
-    idle_only: 'Keepalive would not have prevented any of them: each came after more than 7 idle hours, or in a session whose cache lives only 5 minutes.',
+    idle_only: 'Keepalive would not have prevented any of them: each came after more than 12 hours away, or in a session whose cache lives only 5 minutes.',
     preventable: plural({ one: 'One of them could have been avoided with keepalive.', other: '{count} of them could have been avoided with keepalive.' }),
     switch_on: plural({
       one: 'One of them could have been avoided: keepalive for {parts} is off.',

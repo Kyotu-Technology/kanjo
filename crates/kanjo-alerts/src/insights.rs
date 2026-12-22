@@ -171,6 +171,7 @@ fn keepalive(conn: &Connection, ctx: &Ctx, from: i64) -> Result<KeepaliveInsight
     )?;
     let mut before = conn.prepare("SELECT MAX(ts) FROM requests WHERE session_id = ?1 AND is_sidechain = 0 AND ts <= ?2")?;
     let mut after = conn.prepare("SELECT MIN(ts) FROM requests WHERE session_id = ?1 AND is_sidechain = 0 AND ts > ?2 AND ts <= ?3")?;
+    let mut stop = conn.prepare("SELECT MIN(ts) FROM session_events WHERE session_id = ?1 AND event = 'Stop' AND ts >= ?2 AND ts <= ?3")?;
     // Per session, the keepalive turn of the following wake and the first ordinary request its chain of wakes reached.
     let mut next: HashMap<&str, (i64, Option<i64>)> = HashMap::new();
     // The requests a rewrite was spared for: a chain of wakes spares one, however many of its wakes were needed.
@@ -198,7 +199,8 @@ fn keepalive(conn: &Connection, ctx: &Ctx, from: i64) -> Result<KeepaliveInsight
         let alive_until = turn_ts + KEEPALIVE_CACHE_TTL_MS;
         let following = next.get(session.as_str()).copied();
         let upper = following.map_or(alive_until, |(t, _)| alive_until.min(t - 1));
-        let ordinary: Option<i64> = after.query_row(params![session, ts + KEEPALIVE_TURN_MS, upper], |r| r.get(0))?;
+        let turn_end: Option<i64> = stop.query_row(params![session, turn_ts, ts + KEEPALIVE_TURN_MS], |r| r.get(0))?;
+        let ordinary: Option<i64> = after.query_row(params![session, turn_end.unwrap_or(ts + KEEPALIVE_TURN_MS), upper], |r| r.get(0))?;
         let reached = ordinary.or(following.filter(|(t, _)| *t <= alive_until).and_then(|(_, r)| r));
         next.insert(session, (turn_ts, reached));
         let last: Option<i64> = before.query_row(params![session, ts], |r| r.get(0))?;

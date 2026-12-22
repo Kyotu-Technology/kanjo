@@ -1,8 +1,8 @@
 //! Kanjo's entries in Claude Code's user settings (`statusLine` and the
 //! `SessionStart`, `Stop` and `SessionEnd` hooks), plus the opt-in prompt cache
-//! keepalive (a waiting `Stop` hook with a `UserPromptSubmit` hook that ends the
-//! wait, a `SubagentStart` hook and two `env` keys) and the opt-in cache guard
-//! (another `UserPromptSubmit` hook).
+//! keepalive (a waiting `Stop` hook, `UserPromptSubmit`, `StopFailure` and
+//! `Interrupt` hooks that tell it when a turn runs, a `SubagentStart` hook and
+//! two `env` keys) and the opt-in cache guard (another `UserPromptSubmit` hook).
 //!
 //! Everything else in settings.json is kept as it was, including key order and
 //! indentation. Changes are written atomically, an existing file is copied to
@@ -28,11 +28,11 @@ pub const DEFAULT_REFRESH_SECS: u64 = 30;
 pub const BACKUP_MARKER: &str = ".kanjo-backup-";
 pub const KEEPALIVE_ARG: &str = "keepalive";
 /// Events the `keepalive` command is installed on.
-const KEEPALIVE_EVENTS: [&str; 2] = ["Stop", "UserPromptSubmit"];
+const KEEPALIVE_EVENTS: [&str; 4] = ["Stop", "UserPromptSubmit", "StopFailure", "Interrupt"];
 pub const KEEPALIVE_AGENT_ARG: &str = "keepalive-agent";
 pub const CACHE_GUARD_ARG: &str = "cache-guard";
-/// Oldest Claude Code that stops waking a session after 8 consecutive wakes.
-pub const MIN_CC_KEEPALIVE: &str = "2.1.333";
+/// Oldest Claude Code with the `Interrupt` hook event; older ones warn about it at every start.
+pub const MIN_CC_KEEPALIVE: &str = "2.1.335";
 /// `timeout` of the keepalive Stop hook, in seconds: longer than its wait, which
 /// ends with the cache, about an hour after the last request.
 pub const KEEPALIVE_TIMEOUT_SECS: u64 = 7200;
@@ -631,9 +631,11 @@ pub fn set_keepalive_with(
         h["asyncRewake"] = json!(true);
         h["timeout"] = json!(KEEPALIVE_TIMEOUT_SECS);
         put_group(&mut doc.root, "Stop", KEEPALIVE_ARG, json!({"hooks": [h]}), exe)?;
-        // A prompt ends the wait, so a long turn is not interrupted by the wake of the turn before it.
+        // The other events tell the waiter when a turn runs, so its wake does not interrupt one.
         let group = json!({"hooks": [handler(shell, exe, home, KEEPALIVE_ARG)]});
-        put_group(&mut doc.root, "UserPromptSubmit", KEEPALIVE_ARG, group, exe)?;
+        for ev in &KEEPALIVE_EVENTS[1..] {
+            put_group(&mut doc.root, ev, KEEPALIVE_ARG, group.clone(), exe)?;
+        }
     } else {
         for ev in KEEPALIVE_EVENTS {
             remove_handlers(&mut doc.root, ev, KEEPALIVE_ARG, ex);
@@ -656,12 +658,12 @@ pub fn set_keepalive_with(
         remove_handlers(&mut doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, ex);
     }
 
+    let (changed, created, backup) = if doc.original.is_none() && doc.root.is_empty() { (false, false, None) } else { doc.save(now_ms)? };
     let wanted = KeepaliveConfig { session: req.session, keep_warm: req.keep_warm, keep_warm_hours: hours };
     if config.keepalive != wanted {
         config.keepalive = wanted;
         config.save(paths)?;
     }
-    let (changed, created, backup) = if doc.original.is_none() && doc.root.is_empty() { (false, false, None) } else { doc.save(now_ms)? };
     Ok(KeepaliveReport {
         settings_path: doc.path.clone(),
         changed,

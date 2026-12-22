@@ -279,6 +279,35 @@ fn keepalive_chain_of_an_idle_session_is_needed_only_when_someone_came_back() {
 }
 
 #[test]
+fn a_return_right_after_a_wake_turn_is_told_apart_from_that_turn_by_its_stop() {
+    // Requests after the last ordinary one at 0:00, with a wake at 50:00 whose turn stops at 50:20.
+    for (requests, needed) in [(vec![52, 61], 0), (vec![62], 1)] {
+        let t = store();
+        let p = t.project("shop");
+        let start = NOW - DAY_MS;
+        t.insert(&cached(p, "s1", start, 0, 40_000));
+        event(&t, "s1", start + 50 * MIN, "KeepaliveWake");
+        t.insert(&cached(p, "s1", start + 50 * MIN + 10_000, 40_000, 100));
+        event(&t, "s1", start + 50 * MIN + 20_000, "Stop");
+        for m in &requests {
+            t.insert(&cached(p, "s1", start + m * MIN, 40_000, 100));
+        }
+        assert_eq!(insights(&t.store, &ctx()).unwrap().cache.keepalive.needed, needed, "{requests:?}");
+    }
+    let t = store();
+    let p = t.project("shop");
+    let start = NOW - DAY_MS;
+    t.insert(&cached(p, "s1", start, 0, 40_000));
+    for wake in [start + 50 * MIN, start + 100 * MIN] {
+        event(&t, "s1", wake, "KeepaliveWake");
+        t.insert(&cached(p, "s1", wake + 10_000, 40_000, 100));
+        event(&t, "s1", wake + 20_000, "Stop");
+    }
+    t.insert(&cached(p, "s1", start + 102 * MIN, 40_000, 100));
+    assert_eq!(insights(&t.store, &ctx()).unwrap().cache.keepalive.needed, 1, "back two minutes after the last wake");
+}
+
+#[test]
 fn keepalive_of_an_unpriced_model_has_no_cost() {
     let t = store();
     let p = t.project("shop");

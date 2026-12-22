@@ -1176,7 +1176,7 @@ const en = {
         off_option: 'Off',
         left: '{duration} left',
         holding: 'The cache is kept warm until {time}.',
-        ready: 'On: the {hours} start when the current turn ends.',
+        ready: 'On: the {hours} start when the next turn ends.',
         off: 'Off for this session: its cache expires as usual once the session is idle.',
         ended: 'Ended: the hours ran out or the cache expired. Your next prompt starts it again.',
         unknown: 'Not possible yet: Kanjo has not seen the cache of this session. The status line reports it after the next reply.',

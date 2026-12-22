@@ -93,7 +93,7 @@ describe('mock system and settings', () => {
     expect((await api.system()).hooks.keepalive_agents_installed).toBe(true);
     expect((await api.audit()).items[0]).toMatchObject({ action: 'keepalive.set', detail: { session: false, agents: true, cache_guard: true, keep_warm: true, keep_warm_hours: 6 } });
     expect((await api.setKeepalive({ session: true, agents: true, cache_guard: false, keep_warm: true, keep_warm_hours: null })).keep_warm_hours).toBe(6);
-    await expect(api.setKeepalive({ session: true, agents: true, cache_guard: false, keep_warm: true, keep_warm_hours: 8 })).rejects.toMatchObject({ code: 'invalid', status: 400 });
+    await expect(api.setKeepalive({ session: true, agents: true, cache_guard: false, keep_warm: true, keep_warm_hours: 13 })).rejects.toMatchObject({ code: 'invalid', status: 400 });
     await api.installHooks({ statusline: true, session_hooks: true, service: false });
     expect((await api.system()).hooks.keepalive_installed).toBe(true);
     expect(await api.removeHooks()).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: false, keep_warm_installed: false, cache_guard_installed: false });

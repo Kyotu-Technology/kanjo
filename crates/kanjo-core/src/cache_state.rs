@@ -13,6 +13,8 @@ use std::time::UNIX_EPOCH;
 
 /// Files in the directory older than this are removed by `prune`.
 pub const MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+/// The same for a session's own keep-warm hours, so "off" outlasts a longer pause.
+const MAX_CHOICE_AGE_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 
 /// What the statusline last saw of a session's prompt cache.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,14 +87,17 @@ pub fn write(dir: &Path, session_id: &str, state: &CacheState, now: i64) -> Resu
     Ok(true)
 }
 
-/// Removes files in `dir` last modified more than `MAX_AGE_MS` before `now`.
+/// Removes files in `dir` last modified more than `MAX_AGE_MS` before `now`, `.warm` files after 90 days.
 /// Returns how many were removed; errors are skipped.
 pub fn prune(dir: &Path, now: i64) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
     entries
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .filter(|e| modified_ms(e).is_some_and(|m| now - m > MAX_AGE_MS))
+        .filter(|e| {
+            let max = if e.path().extension().is_some_and(|x| x == "warm") { MAX_CHOICE_AGE_MS } else { MAX_AGE_MS };
+            modified_ms(e).is_some_and(|m| now - m > max)
+        })
         .filter(|e| std::fs::remove_file(e.path()).is_ok())
         .count()
 }
@@ -161,8 +166,10 @@ mod tests {
         let now = crate::time::now_ms();
         write(tmp.path(), "s1", &state(5), now).unwrap();
         std::fs::write(tmp.path().join("s1.confirm"), b"{}").unwrap();
+        std::fs::write(tmp.path().join("s1.warm"), b"{}").unwrap();
         assert_eq!(prune(tmp.path(), now), 0);
         assert_eq!(prune(tmp.path(), now + MAX_AGE_MS + 60_000), 2);
+        assert_eq!(prune(tmp.path(), now + MAX_CHOICE_AGE_MS + 60_000), 1);
         assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
         assert_eq!(prune(&tmp.path().join("missing"), now), 0);
     }

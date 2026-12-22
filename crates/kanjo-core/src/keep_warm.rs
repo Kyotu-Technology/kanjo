@@ -46,6 +46,9 @@ pub fn in_range(hours: u8) -> u8 {
 #[derive(Serialize, Deserialize)]
 struct Idle {
     since: i64,
+    /// Kanjo woke the session since then.
+    #[serde(default)]
+    woken: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -84,20 +87,37 @@ pub fn choose_hours(paths: &Paths, session_id: &str, hours: Option<u8>) -> Resul
     }
 }
 
-/// Records that a turn ended at `now`. A turn that only continued because of a
-/// Stop hook (`continued`, as every wake turn is) keeps the time already there,
-/// so a hold is never extended by its own wakes.
+/// Records that a turn ended at `now`. A turn a Stop hook caused (`continued`)
+/// keeps the time already there once Kanjo has woken the session, so a hold is
+/// never extended by its own wakes; work another hook keeps going does count.
 pub fn turn_ended(paths: &Paths, session_id: &str, continued: bool, now: i64) -> Result<()> {
     let path = session_file(paths, session_id, "idle").ok_or_else(|| Error::Invalid("invalid session id".into()))?;
-    if continued && idle_since(paths, session_id).is_some() {
+    if continued && read::<Idle>(Some(path.clone())).is_some_and(|i| i.woken) {
         return Ok(());
     }
-    store(paths, &path, &Idle { since: now })?;
+    store(paths, &path, &Idle { since: now, woken: false })?;
     // The directory is pruned by age; a choice lasts as long as its session is used.
     if let Some(f) = session_file(paths, session_id, "warm").and_then(|p| std::fs::File::options().write(true).open(p).ok()) {
         let _ = f.set_modified(std::time::SystemTime::now());
     }
     Ok(())
+}
+
+/// Records that Kanjo is about to wake the session. Without the record the wake
+/// turn would count as a real one, so a caller that gets an error does not wake.
+pub fn waking(paths: &Paths, session_id: &str) -> Result<()> {
+    let path = session_file(paths, session_id, "idle").ok_or_else(|| Error::Invalid("invalid session id".into()))?;
+    let since = idle_since(paths, session_id).ok_or_else(|| Error::Other("no turn has ended".into()))?;
+    store(paths, &path, &Idle { since, woken: true })
+}
+
+/// Before the waiter's token in its marker file while a turn runs.
+pub const BUSY: &str = "busy ";
+
+/// Whether a waiter is there and no turn runs.
+fn waiting(paths: &Paths, session_id: &str) -> bool {
+    valid_session_id(session_id)
+        && std::fs::read_to_string(paths.keepalive_dir().join(session_id)).is_ok_and(|token| !token.starts_with(BUSY))
 }
 
 pub fn idle_since(paths: &Paths, session_id: &str) -> Option<i64> {
@@ -180,7 +200,7 @@ pub fn status(paths: &Paths, config: &KeepaliveConfig, session_id: &str, now: i6
     let chosen = chosen_hours(paths, session_id);
     let cache = cache_state::read(&paths.cache_state_dir(), session_id);
     let until = hold_until(paths, config, session_id);
-    let waiting = valid_session_id(session_id) && paths.keepalive_dir().join(session_id).exists();
+    let waiting = waiting(paths, session_id);
     let state = if !config.keep_warm {
         KeepWarmState::Disabled
     } else if chosen.unwrap_or(default_hours) == 0 {
@@ -238,9 +258,15 @@ mod tests {
     #[test]
     fn a_wake_turn_does_not_extend_the_hold_and_a_real_turn_does() {
         let (_tmp, paths) = setup();
-        turn_ended(&paths, "s1", false, NOW).unwrap();
-        turn_ended(&paths, "s1", true, NOW + HOUR_MS).unwrap();
-        assert_eq!(hold_until(&paths, &on(4), "s1"), Some(NOW + 4 * HOUR_MS));
+        assert!(waking(&paths, "s1").is_err());
+        turn_ended(&paths, "s1", false, NOW - HOUR_MS).unwrap();
+        turn_ended(&paths, "s1", true, NOW).unwrap();
+        assert_eq!(hold_until(&paths, &on(4), "s1"), Some(NOW + 4 * HOUR_MS), "work another Stop hook keeps going counts");
+        waking(&paths, "s1").unwrap();
+        for wakes in 1..3 {
+            turn_ended(&paths, "s1", true, NOW + wakes * HOUR_MS).unwrap();
+            assert_eq!(hold_until(&paths, &on(4), "s1"), Some(NOW + 4 * HOUR_MS));
+        }
         turn_ended(&paths, "s1", false, NOW + 2 * HOUR_MS).unwrap();
         assert_eq!(hold_until(&paths, &on(4), "s1"), Some(NOW + 6 * HOUR_MS));
     }
@@ -308,6 +334,9 @@ mod tests {
         std::fs::write(paths.keepalive_dir().join("s1"), b"t").unwrap();
         let s = status(&paths, &on(4), "s1", NOW);
         assert_eq!((s.state, s.until), (KeepWarmState::Holding, Some(NOW + 4 * HOUR_MS)));
+        std::fs::write(paths.keepalive_dir().join("s1"), format!("{BUSY}t")).unwrap();
+        assert_eq!(state(&on(4), NOW), KeepWarmState::Ready);
+        std::fs::write(paths.keepalive_dir().join("s1"), b"t").unwrap();
         assert_eq!(state(&on(4), NOW + 2 * HOUR_MS), KeepWarmState::Ended);
         cache_state::write(&paths.cache_state_dir(), "s1", &cache(NOW + HOUR_MS, "5m"), NOW).unwrap();
         assert_eq!(state(&on(4), NOW), KeepWarmState::Unavailable);

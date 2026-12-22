@@ -13,7 +13,7 @@
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
 
-  const MIN_CLAUDE_CODE = '2.1.333';
+  const MIN_CLAUDE_CODE = '2.1.335';
   const system = useQuery(() => queries.system());
   let hooks = $derived(system.data?.hooks);
   const demo = $derived(app.demo || !!system.data?.demo);

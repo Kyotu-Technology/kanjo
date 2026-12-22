@@ -395,7 +395,9 @@ fn hook_status(i: &Inner, ctx: &kanjo_core::Ctx) -> Result<HookStatus, ApiErr> {
             cache_guard_installed: false,
         }
     } else {
-        kanjo_setup::hook_status(&i.paths, &i.config())
+        let mut config = i.config();
+        config.keepalive = keepalive_config(i).unwrap_or(config.keepalive);
+        kanjo_setup::hook_status(&i.paths, &config)
     };
     status.last_statusline_at = last;
     Ok(status)

@@ -146,7 +146,7 @@ function budgetFromInput(input: BudgetInput): BudgetInput {
   return input;
 }
 
-const validHours = (h: number) => h === 0 || (Number.isInteger(h) && h >= 2 && h <= 7);
+const validHours = (h: number) => h === 0 || (Number.isInteger(h) && h >= 2 && h <= 12);
 
 const ID_PARENTS = ['sessions', 'projects', 'budgets', 'export'];
 

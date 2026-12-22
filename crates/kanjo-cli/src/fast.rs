@@ -173,7 +173,9 @@ pub fn hook(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
         model: model_id(&h.model),
         agent_type: text(&h.agent_type),
     };
-    if record.event == "SessionEnd" && valid_session_id(&record.session_id) {
+    // A session that starts or resumes has no waiter yet; a marker is left from a crash.
+    let starts = record.event == "SessionStart" && record.source.as_deref() != Some("compact");
+    if (record.event == "SessionEnd" || starts) && valid_session_id(&record.session_id) {
         let _ = std::fs::remove_file(paths.keepalive_dir().join(&record.session_id));
         let _ = std::fs::remove_file(paths.cache_state_dir().join(format!("{}.idle", record.session_id)));
     }
@@ -193,7 +195,7 @@ pub fn hook(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
 /// Longer than the hook's timeout, so a marker of a running waiter is never pruned.
 const KEEPALIVE_MARKER_MAX_AGE_SECS: u64 = 3 * 3600;
 const KEEPALIVE_WAKE_TEXT: &str = "Kanjo cache keepalive: background work is still running. Reply with one word and keep waiting.";
-const KEEP_WARM_WAKE_TEXT: &str = "Kanjo cache keep-warm: the user is away and nothing is wrong; this message only keeps the prompt cache warm. Do not continue any work, call no tools, reply with one word.";
+const KEEP_WARM_WAKE_TEXT: &str = "Kanjo cache keep-warm: the user is away and nothing is wrong; this message only keeps the prompt cache warm. Do not start or continue any work, call no tools, reply with one word. Only if it arrives while you are in the middle of a turn, ignore it.";
 const KEEPALIVE_AGENT_TEXT: &str = "Prompt cache of this agent expires after 5 minutes without an API request, and a REPL or Bash call here blocks until it ends. So one call must never wait longer than 240 s. Give every command that may run long a timeout of 240000 ms: past it the command keeps running in the background and its output goes to a file. Return, then check on it in the next call, again waiting at most 240 s per call. Never run standalone waits or polling loops longer than 240 s in one call.";
 
 /// The only fields of a keepalive hook payload Kanjo reads; the rest carries conversation text and is skipped.
@@ -238,7 +240,7 @@ fn prune_markers(dir: &std::path::Path) {
     }
 }
 
-/// Removes the marker unless a prompt or a later Stop of the session took it away. Returns whether it was still ours.
+/// Removes the marker unless a prompt or a later Stop of the session changed it. Returns whether it was still ours.
 fn release_marker(marker: &std::path::Path, token: &str) -> bool {
     std::fs::read_to_string(marker).ok().as_deref() == Some(token) && std::fs::remove_file(marker).is_ok()
 }
@@ -248,8 +250,10 @@ fn release_marker(marker: &std::path::Path, token: &str) -> bool {
 /// expires exits 2, so Claude Code wakes the session for a short turn.
 /// `Wait::step` decides; settings, the session's choice and the cache state are
 /// read again on every check. The marker file in `Paths::keepalive_dir` says a
-/// waiter is there: a later Stop replaces its token and a prompt (the same
-/// command on UserPromptSubmit) removes it, which makes this waiter stand down.
+/// waiter is there: a later Stop replaces its token, which makes this waiter
+/// stand down. The same command on UserPromptSubmit marks it busy, so nothing is
+/// woken during a turn, and on StopFailure and Interrupt, which end a turn
+/// without a Stop, idle again.
 pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode {
     std::panic::set_hook(Box::new(|_| std::process::exit(0)));
     let input = read_stdin();
@@ -258,8 +262,15 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
     let Ok(paths) = Paths::resolve(home, claude_dir) else { return ExitCode::SUCCESS };
     let dir = paths.keepalive_dir();
     let marker = dir.join(&session_id);
-    if text(&k.hook_event_name).is_some_and(|e| e != "Stop") {
-        let _ = std::fs::remove_file(&marker);
+    let event = text(&k.hook_event_name).unwrap_or_else(|| "Stop".into());
+    if event != "Stop" {
+        let held = std::fs::read_to_string(&marker).unwrap_or_default();
+        let next = match (event.as_str(), held.strip_prefix(keep_warm::BUSY)) {
+            ("UserPromptSubmit", None) if !held.is_empty() => format!("{}{held}", keep_warm::BUSY),
+            ("StopFailure" | "Interrupt", Some(token)) => token.to_string(),
+            _ => return ExitCode::SUCCESS,
+        };
+        let _ = kanjo_core::paths::write_private_atomic(&marker, next.as_bytes());
         return ExitCode::SUCCESS;
     }
     if kanjo_core::paths::create_private_dir(&dir).is_err() {
@@ -271,12 +282,14 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
     let config = || Config::load(&paths).map_or(KeepaliveConfig { session: false, ..Default::default() }, |c| c.keepalive);
     let on = config();
     let idle = on.keep_warm && attended;
+    let continued = k.stop_hook_active == Some(serde_json::Value::Bool(true));
+    if idle || on.session {
+        let _ = keep_warm::turn_ended(&paths, &session_id, continued, kanjo_core::time::now_ms());
+    }
     if !idle && !(agents && on.session) {
         let _ = std::fs::remove_file(&marker);
         return ExitCode::SUCCESS;
     }
-    let continued = k.stop_hook_active == Some(serde_json::Value::Bool(true));
-    let _ = keep_warm::turn_ended(&paths, &session_id, continued, kanjo_core::time::now_ms());
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
     let token = format!("{}-{nanos}", std::process::id());
     if std::fs::write(&marker, &token).is_err() {
@@ -286,7 +299,9 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
     let poll = if delay < 60_000 { 1000 } else { 15_000 };
     let start = SystemTime::now();
     let background = loop {
-        if std::fs::read_to_string(&marker).ok().as_deref() != Some(token.as_str()) {
+        let held = std::fs::read_to_string(&marker).unwrap_or_default();
+        let busy = held.strip_prefix(keep_warm::BUSY) == Some(token.as_str());
+        if !busy && held != token {
             return ExitCode::SUCCESS;
         }
         let elapsed = SystemTime::now().duration_since(start).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
@@ -297,17 +312,19 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
             let until = keep_warm::hold_until(&paths, &on, &session_id).filter(|_| attended);
             let cache = cache_state::read(&paths.cache_state_dir(), &session_id);
             match (Wait { elapsed, delay, background, until, cache: cache.as_ref(), now }).step() {
-                Step::Wait => {}
-                Step::Wake if release_marker(&marker, &token) => break background,
-                Step::Wake => return ExitCode::SUCCESS,
+                Step::Wake if !busy && release_marker(&marker, &token) => break background,
                 Step::GiveUp => {
-                    release_marker(&marker, &token);
+                    release_marker(&marker, &held);
                     return ExitCode::SUCCESS;
                 }
+                Step::Wait | Step::Wake => {}
             }
         }
         std::thread::sleep(Duration::from_millis(pause.unsigned_abs()));
     };
+    if keep_warm::waking(&paths, &session_id).is_err() {
+        return ExitCode::SUCCESS;
+    }
     let now = kanjo_core::time::now_ms();
     let record = HookRecord { ts: now, event: spool::KEEPALIVE_WAKE.into(), session_id, cwd: text(&k.cwd), ..Default::default() };
     let _ = spool::append(&paths.spool_dir(), now, &SpoolRecord::Hook(record));

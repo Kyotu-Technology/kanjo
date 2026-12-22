@@ -385,11 +385,10 @@ fn keepalive_parts_install_and_remove_on_their_own() {
     assert!(v["hooks"]["Stop"].as_array().unwrap().contains(&json!({"hooks": [{
         "type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive", "asyncRewake": true, "timeout": 7200
     }]})));
-    assert_eq!(
-        v["hooks"]["UserPromptSubmit"],
-        json!([{"hooks": [{"type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive"}]}]),
-        "a prompt ends the wait and needs no wake"
-    );
+    for ev in ["UserPromptSubmit", "StopFailure", "Interrupt"] {
+        let plain = json!([{"hooks": [{"type": "command", "command": "'/opt/kanjo/bin/kanjo' keepalive"}]}]);
+        assert_eq!(v["hooks"][ev], plain, "{ev} needs no wake");
+    }
     assert!(v["hooks"].get("SubagentStart").is_none() && v.get("env").is_none());
     let st = status(&e.paths, &cfg).unwrap();
     assert!(st.keepalive && !st.keepalive_agents && st.session_hooks_installed());
@@ -430,7 +429,7 @@ fn keepalive_session_part_needs_a_known_recent_claude_code() {
         assert!(matches!(err, Error::Invalid(ref m) if m.contains(MIN_CC_KEEPALIVE)), "{version:?}: {err}");
         assert_eq!(text(&e), FOREIGN_HOOKS, "nothing is written when refused");
     }
-    assert!(keepalive(&e, true, false, Some("2.1.333")).unwrap().keepalive);
+    assert!(keepalive(&e, true, false, Some("2.1.335")).unwrap().keepalive);
     assert!(keepalive(&e, true, false, Some("3.0.0 (Claude Code)")).unwrap().keepalive);
     assert!(keepalive_supported(Some("2.1.348")) && !keepalive_supported(Some("2.1.332")) && !keepalive_supported(None));
 }
@@ -568,6 +567,20 @@ fn refused_keep_warm_changes_nothing() {
         let err = set_keepalive_as(&e, KeepaliveRequest { keep_warm: true, ..KEEPALIVE_OFF }, EXE, version).unwrap_err();
         assert!(matches!(err, Error::Invalid(ref m) if m.contains(MIN_CC_KEEPALIVE)), "{version:?}: {err}");
     }
+    assert_eq!(text(&e), FOREIGN_HOOKS);
+    assert!(!e.paths.config_file().exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn settings_that_cannot_be_written_leave_the_switches_as_they_were() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = env(Some(FOREIGN_HOOKS));
+    let mode = |m| fs::set_permissions(&e.paths.claude_dir, fs::Permissions::from_mode(m)).unwrap();
+    mode(0o500);
+    let refused = keep_warm(&e, true, true, Some(6));
+    mode(0o700);
+    assert!(refused.is_err());
     assert_eq!(text(&e), FOREIGN_HOOKS);
     assert!(!e.paths.config_file().exists());
 }

@@ -995,7 +995,7 @@ dto! {
         Off,
         /// The cache lifetime is unknown (no status line yet) or 5 minutes, too short to keep warm.
         Unavailable,
-        /// The hold starts when the current turn ends.
+        /// The hold starts when the next turn ends.
         Ready,
         Holding,
         /// The hold ran out or the cache expired; the next turn starts a new one.

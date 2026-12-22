@@ -683,6 +683,12 @@ async fn the_keepalive_route_sets_keep_warm_and_its_default_hours() {
 
     let hooks: HookStatus = fx.call("PUT", uri, Some(json!({ "keep_warm": false }))).await.json();
     assert_eq!((hooks.keep_warm_installed, hooks.keep_warm_hours, saved().keep_warm), (false, 6, false), "the hours are kept");
+
+    let on_disk = std::fs::read_to_string(paths.config_file()).unwrap();
+    let edited = on_disk.replace("keep_warm_hours = 6", "keep_warm_hours = 9").replace("session = false", "session = true");
+    std::fs::write(paths.config_file(), edited).unwrap();
+    let system: Value = fx.get("/api/v1/system").await;
+    assert_eq!(system["hooks"]["keep_warm_hours"], 9, "the section is read from the file, as the hook reads it");
     assert_eq!(fx.audit_actions().await.iter().filter(|a| *a == "keepalive.set").count(), 2);
 }
 
