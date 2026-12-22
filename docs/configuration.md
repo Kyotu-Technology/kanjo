@@ -37,7 +37,7 @@ The `[keepalive]` section is written by the switches under Prompt cache keepaliv
 
 Encryption has to be decided before the database is created: Kanjo cannot encrypt an existing unencrypted database. To start over encrypted, move the database out of the data directory, set `encryption = "auto"` in the `[storage]` section of `config.toml` and run `kanjo import`; history older than the transcripts still on disk is lost. `kanjo doctor` and the System and privacy page say the same.
 
-**Prices.** Costs use a price table compiled into the binary, generated from LiteLLM's model price data and versioned by date; `kanjo pricing show` shows which one is in use. To update prices without a network connection, import a file that uses the same LiteLLM field names. A signed file is checked against the minisign public key you trust:
+**Prices.** Costs use a price table compiled into the binary, generated from LiteLLM's model price data and versioned by date, with models LiteLLM's copy lacks taken from Anthropic's pricing page; `source` in the file names them. A newer built-in table prices new requests; `kanjo pricing reset` applies it to stored history as well. `kanjo pricing show` shows which one is in use. To update prices without a network connection, import a file that uses the same LiteLLM field names. A signed file is checked against the minisign public key you trust:
 
 ```sh
 kanjo pricing import prices.json --sig prices.json.minisig --pubkey minisign.pub

@@ -113,7 +113,7 @@ fn model_mix_reprices_subagents_and_short_turns() {
     let s = &mix[1];
     assert_eq!(
         (s.code.as_str(), s.to_model.as_str(), s.scope.as_str(), s.affected_requests),
-        ("short_turns_to_sonnet", "claude-sonnet-5-5", "main", 20)
+        ("short_turns_to_sonnet", "claude-sonnet-5-6", "main", 20)
     );
     assert!((s.current_usd - 40.08).abs() < 1e-6 && (s.saving_usd - 20.04).abs() < 1e-6, "{s:?}");
 }

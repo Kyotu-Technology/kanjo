@@ -153,6 +153,9 @@ mod tests {
         assert!(table.cost("some-future-model", &TokenCounts::default()).is_none());
         assert!(table.lookup("claude-haiku-4-5-20251001").is_some());
         assert!(table.lookup("claude-opus-5-5[1m]").is_some());
+        for model in ["claude-opus-5-6[1m]", "claude-sonnet-5-6"] {
+            assert!(table.lookup(model).is_some(), "{model}");
+        }
         assert!(table.lookup("opus").is_none());
     }
 
