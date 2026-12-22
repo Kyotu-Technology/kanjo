@@ -7,4 +7,12 @@ export type KeepaliveRequest = { session: boolean, agents: boolean,
 /**
  * Beta: the `UserPromptSubmit` hook that asks to confirm a prompt sent after the cache expired.
  */
-cache_guard: boolean, };
+cache_guard: boolean, 
+/**
+ * Beta: also wake sessions nobody is using, for a number of hours after their last turn.
+ */
+keep_warm: boolean, 
+/**
+ * Default hours: 0 (only sessions with their own choice) or 2 to 7; None keeps the current value.
+ */
+keep_warm_hours: number | null, };

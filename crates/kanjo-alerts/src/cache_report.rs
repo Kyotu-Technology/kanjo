@@ -16,6 +16,9 @@ use kanjo_core::{Ctx, Result, Store};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 
+/// An idle session that came back within this could have been kept warm.
+const LONGEST_HOLD_MS: i64 = kanjo_core::keep_warm::MAX_HOURS as i64 * kanjo_core::time::HOUR_MS;
+
 const KINDS: [ExpiryKind; 3] = [ExpiryKind::MainWaiting, ExpiryKind::Agent, ExpiryKind::MainIdle];
 
 /// Hit ratios per window and day, and cache expiries by kind, over the last 30 days ending at `ctx.now`.
@@ -158,17 +161,23 @@ fn build(conn: &Connection, ctx: &Ctx, redact: bool) -> Result<CacheReport> {
         .map(|kind| {
             let of: Vec<&CacheExpiry> = found.iter().map(|f| &f.expiry).filter(|e| e.kind == *kind).collect();
             let sessions: HashSet<&str> = of.iter().map(|e| e.session_id.as_str()).collect();
+            let count = of.len() as i64;
+            let preventable = match kind {
+                ExpiryKind::MainIdle => of.iter().filter(|e| e.ttl_ms == CACHE_TTL_1H_MS && e.gap_ms <= LONGEST_HOLD_MS).count() as i64,
+                _ => count,
+            };
             ExpiryGroup {
                 kind: *kind,
-                count: of.len() as i64,
+                count,
                 sessions: sessions.len() as i64,
                 rewritten_tokens: of.iter().map(|e| e.rewritten_tokens).sum(),
                 cost_usd_estimate: of.iter().try_fold(0.0, |a, e| e.cost_usd_estimate.map(|c| a + c)),
                 prevented_by: match kind {
                     ExpiryKind::MainWaiting => Some("session".into()),
                     ExpiryKind::Agent => Some("agents".into()),
-                    ExpiryKind::MainIdle => None,
+                    ExpiryKind::MainIdle => Some("keep_warm".into()),
                 },
+                preventable,
             }
         })
         .collect();

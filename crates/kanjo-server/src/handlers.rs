@@ -332,6 +332,8 @@ fn hook_status(i: &Inner, ctx: &kanjo_core::Ctx) -> Result<HookStatus, ApiErr> {
             service_installed: false,
             keepalive_installed: false,
             keepalive_agents_installed: false,
+            keep_warm_installed: false,
+            keep_warm_hours: kanjo_core::keep_warm::DEFAULT_HOURS,
             cache_guard_installed: false,
         }
     } else {
@@ -402,11 +404,13 @@ async fn system(State(s): State<AppState>, ApiQuery(q): ApiQuery) -> ApiResult<S
 
 /// The installer saves the config it is given to config.toml, so it gets the
 /// file's own content rather than the server's (which may carry overrides such
-/// as port 0); the statusline section it changes is copied back.
+/// as port 0); the statusline and keepalive sections it changes are copied back.
 fn with_disk_config<T>(i: &Inner, f: impl FnOnce(&mut Config) -> kanjo_core::Result<T>) -> Result<T, ApiErr> {
     let mut disk = Config::load(&i.paths)?;
     let out = f(&mut disk)?;
-    i.config.write().unwrap_or_else(|e| e.into_inner()).statusline = disk.statusline;
+    let mut config = i.config.write().unwrap_or_else(|e| e.into_inner());
+    config.statusline = disk.statusline;
+    config.keepalive = disk.keepalive;
     Ok(out)
 }
 
@@ -456,11 +460,13 @@ async fn set_keepalive(State(s): State<AppState>, caller: Caller, ApiJson(req): 
     s.db(move |i, ctx| {
         let exe = kanjo_setup::current_exe().map_err(kanjo_core::Error::from)?;
         let version = i.store.read(claude_code_version)?;
-        let report = kanjo_setup::claude::set_keepalive(&i.paths, &req, &exe, version.as_deref())?;
+        let report = with_disk_config(i, |config| kanjo_setup::claude::set_keepalive(&i.paths, config, &req, &exe, version.as_deref()))?;
         let detail = json!({
             "session": req.session,
             "agents": req.agents,
             "cache_guard": req.cache_guard,
+            "keep_warm": req.keep_warm,
+            "keep_warm_hours": req.keep_warm_hours,
             "changed": report.changed,
             "settings_backup": report.backup.as_ref().and_then(|b| b.file_name()).map(|n| n.to_string_lossy().into_owned()),
         });

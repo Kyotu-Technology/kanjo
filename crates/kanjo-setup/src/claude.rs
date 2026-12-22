@@ -1,7 +1,8 @@
 //! Kanjo's entries in Claude Code's user settings (`statusLine` and the
 //! `SessionStart`, `Stop` and `SessionEnd` hooks), plus the opt-in prompt cache
-//! keepalive (a second `Stop` hook, a `SubagentStart` hook and two `env` keys)
-//! and the opt-in cache guard (a `UserPromptSubmit` hook).
+//! keepalive (a waiting `Stop` hook with a `UserPromptSubmit` hook that ends the
+//! wait, a `SubagentStart` hook and two `env` keys) and the opt-in cache guard
+//! (another `UserPromptSubmit` hook).
 //!
 //! Everything else in settings.json is kept as it was, including key order and
 //! indentation. Changes are written atomically, an existing file is copied to
@@ -10,9 +11,9 @@
 
 use crate::shell::{self, Shell};
 use kanjo_core::api::{HookInstallRequest, KeepaliveRequest};
-use kanjo_core::config::Config;
+use kanjo_core::config::{Config, KeepaliveConfig};
 use kanjo_core::paths::Paths;
-use kanjo_core::{Error, Result};
+use kanjo_core::{keep_warm, Error, Result};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::io::Write;
@@ -26,12 +27,15 @@ pub const HOOK_ARG: &str = "hook";
 pub const DEFAULT_REFRESH_SECS: u64 = 30;
 pub const BACKUP_MARKER: &str = ".kanjo-backup-";
 pub const KEEPALIVE_ARG: &str = "keepalive";
+/// Events the `keepalive` command is installed on.
+const KEEPALIVE_EVENTS: [&str; 2] = ["Stop", "UserPromptSubmit"];
 pub const KEEPALIVE_AGENT_ARG: &str = "keepalive-agent";
 pub const CACHE_GUARD_ARG: &str = "cache-guard";
 /// Oldest Claude Code that stops waking a session after 8 consecutive wakes.
 pub const MIN_CC_KEEPALIVE: &str = "2.1.333";
-/// `timeout` of the keepalive Stop hook, in seconds: longer than its wait.
-pub const KEEPALIVE_TIMEOUT_SECS: u64 = 3400;
+/// `timeout` of the keepalive Stop hook, in seconds: longer than its wait, which
+/// ends with the cache, about an hour after the last request.
+pub const KEEPALIVE_TIMEOUT_SECS: u64 = 7200;
 pub const KEEPALIVE_AGENT_MATCHER: &str = "workflow-subagent";
 /// `env` keys the agents part sets, each only when absent, to this value.
 pub const KEEPALIVE_ENV: [&str; 2] = ["BASH_MAX_TIMEOUT_MS", "BASH_DEFAULT_TIMEOUT_MS"];
@@ -62,8 +66,10 @@ pub struct IntegrationStatus {
     pub hooks: [bool; 3],
     /// `cleanupPeriodDays` when set.
     pub cleanup_period_days: Option<i64>,
-    /// Kanjo's keepalive Stop hook is present.
+    /// Kanjo's keepalive Stop hook is present and wakes sessions waiting on background agents.
     pub keepalive: bool,
+    /// The same hook keeps idle sessions warm.
+    pub keep_warm: bool,
     /// Kanjo's keepalive SubagentStart hook is present.
     pub keepalive_agents: bool,
     /// Kanjo's cache guard UserPromptSubmit hook is present.
@@ -104,6 +110,7 @@ pub struct KeepaliveReport {
     pub created: bool,
     pub backup: Option<PathBuf>,
     pub keepalive: bool,
+    pub keep_warm: bool,
     pub keepalive_agents: bool,
     pub cache_guard: bool,
 }
@@ -311,6 +318,7 @@ pub fn status(paths: &Paths, config: &Config) -> Result<IntegrationStatus> {
         cleanup_period_days: None,
         keepalive: false,
         keepalive_agents: false,
+        keep_warm: false,
         cache_guard: false,
     };
     let doc = match Doc::load(&path) {
@@ -330,7 +338,9 @@ pub fn status(paths: &Paths, config: &Config) -> Result<IntegrationStatus> {
         st.hooks[i] = hook_present(&doc.root, ev, exe);
     }
     st.cleanup_period_days = doc.root.get("cleanupPeriodDays").and_then(Value::as_i64);
-    st.keepalive = handler_present(&doc.root, "Stop", KEEPALIVE_ARG, exe);
+    let waiter = handler_present(&doc.root, "Stop", KEEPALIVE_ARG, exe);
+    st.keepalive = waiter && config.keepalive.session;
+    st.keep_warm = waiter && config.keepalive.keep_warm;
     st.keepalive_agents = handler_present(&doc.root, "SubagentStart", KEEPALIVE_AGENT_ARG, exe);
     st.cache_guard = handler_present(&doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, exe);
     Ok(st)
@@ -490,13 +500,16 @@ pub fn uninstall_with(paths: &Paths, config: &mut Config, exe: &Path, now_ms: i6
     for ev in HOOK_EVENTS {
         remove_handlers(&mut doc.root, ev, HOOK_ARG, Some(exe));
     }
-    remove_handlers(&mut doc.root, "Stop", KEEPALIVE_ARG, Some(exe));
+    for ev in KEEPALIVE_EVENTS {
+        remove_handlers(&mut doc.root, ev, KEEPALIVE_ARG, Some(exe));
+    }
     remove_keepalive_agents(&mut doc.root, Some(exe));
     remove_handlers(&mut doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, Some(exe));
 
     let (changed, created, backup) = if doc.original.is_some() { doc.save(now_ms)? } else { (false, false, None) };
-    if config.statusline.chain_command.is_some() {
+    if config.statusline.chain_command.is_some() || config.keepalive.keep_warm {
         config.statusline.chain_command = None;
+        config.keepalive.keep_warm = false;
         config.save(paths)?;
     }
     Ok(InstallReport {
@@ -573,18 +586,27 @@ pub fn keepalive_supported(version: Option<&str>) -> bool {
     version.and_then(crate::doctor::parse_version).is_some_and(|v| Some(v) >= min)
 }
 
-/// Sets both parts of the prompt cache keepalive and the cache guard to the
-/// state in `req`: `true` installs a part, `false` removes it. Turning the session part on is
-/// refused when `cc_version`, the Claude Code version last seen, is unknown or
-/// older than [`MIN_CC_KEEPALIVE`].
-pub fn set_keepalive(paths: &Paths, req: &KeepaliveRequest, exe: &Path, cc_version: Option<&str>) -> Result<KeepaliveReport> {
+/// Sets the parts of the prompt cache keepalive and the cache guard to the
+/// state in `req`: `true` installs a part, `false` removes it. The session part
+/// and keep-warm share one waiting hook, which reads from `config.toml` what it
+/// waits for. Installing that hook is refused when `cc_version`, the Claude Code
+/// version last seen, is unknown or older than [`MIN_CC_KEEPALIVE`].
+pub fn set_keepalive(
+    paths: &Paths,
+    config: &mut Config,
+    req: &KeepaliveRequest,
+    exe: &Path,
+    cc_version: Option<&str>,
+) -> Result<KeepaliveReport> {
     let home = home_arg(paths);
-    set_keepalive_with(paths, req, exe, cc_version, home.as_deref(), Shell::current(), kanjo_core::time::now_ms())
+    set_keepalive_with(paths, config, req, exe, cc_version, home.as_deref(), Shell::current(), kanjo_core::time::now_ms())
 }
 
 /// `set_keepalive` with an explicit data directory argument, shell and clock.
+#[allow(clippy::too_many_arguments)]
 pub fn set_keepalive_with(
     paths: &Paths,
+    config: &mut Config,
     req: &KeepaliveRequest,
     exe: &Path,
     cc_version: Option<&str>,
@@ -594,17 +616,28 @@ pub fn set_keepalive_with(
 ) -> Result<KeepaliveReport> {
     let mut doc = Doc::load(&paths.claude_settings())?;
     let ex = Some(exe);
-    if req.session && !handler_present(&doc.root, "Stop", KEEPALIVE_ARG, ex) && !keepalive_supported(cc_version) {
+    let hours = req.keep_warm_hours.unwrap_or(config.keepalive.keep_warm_hours);
+    if req.keep_warm_hours.is_some_and(|h| !keep_warm::valid_hours(h)) {
+        let (min, max) = (keep_warm::MIN_HOURS, keep_warm::MAX_HOURS);
+        return Err(Error::Invalid(format!("keep_warm_hours must be 0 or {min} to {max}")));
+    }
+    let waiter = req.session || req.keep_warm;
+    if waiter && !handler_present(&doc.root, "Stop", KEEPALIVE_ARG, ex) && !keepalive_supported(cc_version) {
         let seen = cc_version.map_or_else(|| "no Claude Code version seen yet".to_string(), |v| format!("Claude Code {v} seen"));
         return Err(Error::Invalid(format!("the cache keepalive needs Claude Code {MIN_CC_KEEPALIVE} or newer ({seen})")));
     }
-    if req.session {
+    if waiter {
         let mut h = handler(shell, exe, home, KEEPALIVE_ARG);
         h["asyncRewake"] = json!(true);
         h["timeout"] = json!(KEEPALIVE_TIMEOUT_SECS);
         put_group(&mut doc.root, "Stop", KEEPALIVE_ARG, json!({"hooks": [h]}), exe)?;
+        // A prompt ends the wait, so a long turn is not interrupted by the wake of the turn before it.
+        let group = json!({"hooks": [handler(shell, exe, home, KEEPALIVE_ARG)]});
+        put_group(&mut doc.root, "UserPromptSubmit", KEEPALIVE_ARG, group, exe)?;
     } else {
-        remove_handlers(&mut doc.root, "Stop", KEEPALIVE_ARG, ex);
+        for ev in KEEPALIVE_EVENTS {
+            remove_handlers(&mut doc.root, ev, KEEPALIVE_ARG, ex);
+        }
     }
     if req.agents {
         let group = json!({"matcher": KEEPALIVE_AGENT_MATCHER, "hooks": [handler(shell, exe, home, KEEPALIVE_AGENT_ARG)]});
@@ -623,13 +656,19 @@ pub fn set_keepalive_with(
         remove_handlers(&mut doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, ex);
     }
 
+    let wanted = KeepaliveConfig { session: req.session, keep_warm: req.keep_warm, keep_warm_hours: hours };
+    if config.keepalive != wanted {
+        config.keepalive = wanted;
+        config.save(paths)?;
+    }
     let (changed, created, backup) = if doc.original.is_none() && doc.root.is_empty() { (false, false, None) } else { doc.save(now_ms)? };
     Ok(KeepaliveReport {
         settings_path: doc.path.clone(),
         changed,
         created,
         backup,
-        keepalive: handler_present(&doc.root, "Stop", KEEPALIVE_ARG, ex),
+        keepalive: req.session,
+        keep_warm: req.keep_warm,
         keepalive_agents: handler_present(&doc.root, "SubagentStart", KEEPALIVE_AGENT_ARG, ex),
         cache_guard: handler_present(&doc.root, "UserPromptSubmit", CACHE_GUARD_ARG, ex),
     })

@@ -6,6 +6,14 @@ export type HookStatus = { statusline_installed: boolean,
  */
 statusline_chain: string | null, session_hooks_installed: boolean, last_statusline_at: number | null, service_installed: boolean, keepalive_installed: boolean, keepalive_agents_installed: boolean, 
 /**
+ * Keep-warm: idle sessions are woken before their prompt cache expires, for `keep_warm_hours` after their last turn.
+ */
+keep_warm_installed: boolean, 
+/**
+ * Hours for a session without its own choice; 0 when only sessions with their own are kept warm.
+ */
+keep_warm_hours: number, 
+/**
  * Kanjo's cache guard (`UserPromptSubmit` hook asking to confirm a prompt that would rebuild an expired cache) is installed.
  */
 cache_guard_installed: boolean, };

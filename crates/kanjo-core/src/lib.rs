@@ -7,6 +7,7 @@ pub mod api;
 pub mod cache_state;
 pub mod config;
 pub mod error;
+pub mod keep_warm;
 pub mod limits;
 pub mod model;
 pub mod paths;

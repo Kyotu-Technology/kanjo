@@ -7,6 +7,10 @@ export type ExpiryGroup = { kind: ExpiryKind, count: number, sessions: number, r
  */
 cost_usd_estimate: number | null, 
 /**
- * Keepalive part that prevents this kind: `session`, `agents`, or None when nothing does.
+ * Keepalive part that prevents this kind: `session`, `agents`, `keep_warm`, or None when nothing does.
  */
-prevented_by: string | null, };
+prevented_by: string | null, 
+/**
+ * Expiries `prevented_by` would have prevented; for `keep_warm` those that came within its longest hold.
+ */
+preventable: number, };
