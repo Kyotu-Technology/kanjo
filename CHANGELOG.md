@@ -16,7 +16,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
-- The page of a session and Insights open again when two events of a session share a millisecond (agents started together) or when the same model hint applies to several models. Two list rows with the same key stopped the whole page.
+- The page of a session and Insights open again when two events of a session share a millisecond (agents started together) or when the same model hint applies to several models. Two list rows with the same key stopped the whole page; the same could happen on System, in chart legends and in hourly tables, and is fixed there too.
 
 ## [0.3.0] - 2026-12-17
 

@@ -28,7 +28,7 @@
 <Card id="quarantine" title={t('system.quarantine.title')} subtitle={total ? tn('system.quarantine.total', total) : undefined} {refreshing} flush>
   <p class="explain">{t('system.quarantine.explain')}</p>
   {#if rows.length}
-    <DataTable caption={t('system.quarantine.title')} {rows} {columns} rowKey={(r) => r.record_type + r.signature + r.reason} bind:sortKey bind:sortDir dense>
+    <DataTable caption={t('system.quarantine.title')} {rows} {columns} rowKey={(r) => r.record_type + r.signature + r.reason + r.cc_version} bind:sortKey bind:sortDir dense>
       {#snippet cell(r, col)}
         {#if col.key === 'type'}
           <code class="type">{r.record_type}</code>

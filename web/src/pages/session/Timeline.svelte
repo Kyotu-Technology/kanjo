@@ -45,7 +45,7 @@
     <StackedBars {data} series={model.series} label={t('pages.session.timeline')} format={(v) => fmt.money(v)} axisFormat={(v) => fmt.money(v, { compact: true })} totalLabel={t('common.total')} height={220} />
   {/snippet}
   {#snippet table()}
-    <DataTable caption={t('pages.session.timeline')} rows={data.filter((d) => total(d) > 0)} {columns} rowKey={(r) => r.key} dense>
+    <DataTable caption={t('pages.session.timeline')} rows={data.filter((d) => total(d) > 0)} {columns} rowKey={(r) => String(data.indexOf(r))} dense>
       {#snippet cell(row, col)}
         {#if col.key === 'time'}{row.label}{:else if col.key === 'total'}<strong>{fmt.money(total(row))}</strong>{:else}{fmt.money(row.values[col.key] ?? 0)}{/if}
       {/snippet}

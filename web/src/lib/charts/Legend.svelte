@@ -8,7 +8,7 @@
 
 {#if items.length > 1}
   <ul class="legend">
-    {#each items as item (item.label)}
+    {#each items as item, i (i)}
       <li title={item.title}><span class="key {kind}" style="background:{item.color}"></span>{item.label}</li>
     {/each}
   </ul>
