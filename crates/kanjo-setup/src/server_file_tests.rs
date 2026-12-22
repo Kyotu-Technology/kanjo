@@ -30,6 +30,7 @@ fn a_live_record_is_found_and_removed_on_drop() {
     let held = announce(&paths, &rec).unwrap();
     assert_eq!(live(&paths).as_ref(), Some(&rec));
     assert_eq!(answering(&paths).as_ref(), Some(&rec));
+    assert_eq!(live_by_lock(&paths).as_ref(), Some(&rec));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -49,6 +50,7 @@ fn a_record_nobody_holds_is_stale() {
     paths.ensure_home().unwrap();
     std::fs::write(paths.server_file(), serde_json::to_string(&rec).unwrap()).unwrap();
     assert!(live(&paths).is_none(), "a crashed server's record must not count");
+    assert!(live_by_lock(&paths).is_none());
     let again = announce(&paths, &rec).unwrap();
     assert!(live(&paths).is_some());
     drop(again);

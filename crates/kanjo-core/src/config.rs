@@ -9,6 +9,7 @@ pub struct Config {
     pub server: ServerConfig,
     pub storage: StorageConfig,
     pub statusline: StatuslineConfig,
+    pub keepalive: KeepaliveConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,6 +73,26 @@ pub struct StatuslineConfig {
     /// fast path, which never opens the database. Off: the session name is
     /// dropped before anything is written to the spool.
     pub capture_titles: bool,
+}
+
+/// What the keepalive `Stop` hook, once installed, wakes a session for. Here and
+/// not in `settings::Settings` because the hook never opens the database.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeepaliveConfig {
+    /// Sessions waiting on background agents.
+    pub session: bool,
+    /// Sessions nobody is using (see `keep_warm`).
+    pub keep_warm: bool,
+    /// Hours a session is kept warm unless it has its own; 0 leaves only sessions with their own.
+    pub keep_warm_hours: u8,
+}
+
+impl Default for KeepaliveConfig {
+    fn default() -> Self {
+        // `session` is on so a hook installed before this section existed keeps working.
+        KeepaliveConfig { session: true, keep_warm: false, keep_warm_hours: crate::keep_warm::DEFAULT_HOURS }
+    }
 }
 
 impl Config {

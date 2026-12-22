@@ -569,7 +569,7 @@ dto! {
         /// Tokens and cost of the keepalive turns themselves.
         pub turn_tokens: i64,
         pub turn_cost_usd: Option<f64>,
-        /// Estimate: cache-read tokens of the keepalive turns of needed wakes, which would have been written again.
+        /// Estimate: cache-read tokens that would have been written again, once for each chain of needed wakes.
         pub saved_tokens_estimate: i64,
         /// Estimate in USD: those tokens at (1-hour cache write price - cache read price) of the turn's model; None when a model is unpriced.
         pub saved_usd_estimate: Option<f64>,
@@ -658,8 +658,10 @@ dto! {
         pub rewritten_tokens: i64,
         /// Estimate: rewritten tokens at their cache write price minus the cache read price; None when a model is unpriced.
         pub cost_usd_estimate: Option<f64>,
-        /// Keepalive part that prevents this kind: `session`, `agents`, or None when nothing does.
+        /// Keepalive part that prevents this kind: `session`, `agents`, `keep_warm`, or None when nothing does.
         pub prevented_by: Option<String>,
+        /// Expiries `prevented_by` would have prevented; for `session` and `keep_warm` those of a 1-hour cache within the longest hold.
+        pub preventable: i64,
     }
 
     pub struct CacheExpiry {
@@ -848,6 +850,10 @@ dto! {
         pub service_installed: bool,
         pub keepalive_installed: bool,
         pub keepalive_agents_installed: bool,
+        /// Keep-warm: idle sessions are woken before their prompt cache expires, for `keep_warm_hours` after their last turn.
+        pub keep_warm_installed: bool,
+        /// Hours for a session without its own choice; 0 when only sessions with their own are kept warm.
+        pub keep_warm_hours: u8,
         /// Kanjo's cache guard (`UserPromptSubmit` hook asking to confirm a prompt that would rebuild an expired cache) is installed.
         pub cache_guard_installed: bool,
     }
@@ -974,6 +980,43 @@ dto! {
         pub agents: bool,
         /// Beta: the `UserPromptSubmit` hook that asks to confirm a prompt sent after the cache expired.
         pub cache_guard: bool,
+        /// Beta: also wake sessions nobody is using, for a number of hours after their last turn.
+        pub keep_warm: bool,
+        /// Default hours: 0 (only sessions with their own choice) or 2 to 12; None keeps the current value.
+        pub keep_warm_hours: Option<u8>,
+    }
+
+    #[serde(rename_all = "snake_case")]
+    #[derive(Copy, PartialEq, Eq)]
+    pub enum KeepWarmState {
+        /// Switched off in Settings.
+        Disabled,
+        /// Off for this session.
+        Off,
+        /// The cache lifetime is unknown (no status line yet) or 5 minutes, too short to keep warm.
+        Unavailable,
+        /// The hold starts when the next turn ends.
+        Ready,
+        Holding,
+        /// The hold ran out or the cache expired; the next turn starts a new one.
+        Ended,
+    }
+
+    /// Keep-warm of one session (`/api/v1/sessions/{id}/keep-warm`).
+    pub struct SessionKeepWarm {
+        pub state: KeepWarmState,
+        pub default_hours: u8,
+        /// Hours chosen for this session (0 is off); None when it follows the default.
+        pub chosen_hours: Option<u8>,
+        /// While holding: the cache is kept warm at least until then.
+        pub until: Option<Ts>,
+        pub cache_expires_at: Option<Ts>,
+    }
+
+    /// Request body of `PUT /api/v1/sessions/{id}/keep-warm`.
+    pub struct SessionKeepWarmRequest {
+        /// 0 (off) or 2 to 12; None follows the default.
+        pub hours: Option<u8>,
     }
 
     /// Server-sent events on `/api/v1/events`.

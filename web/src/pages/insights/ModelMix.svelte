@@ -30,7 +30,7 @@
   {#if items.length}
     {#if items.length > 1}<p class="total">{t('pages.insights.mix.total', { value: fmt.money(total) })} <ConfidenceBadge confidence="estimate" compact /></p>{/if}
     <ul class="list">
-      {#each items as m (m.code + m.scope)}
+      {#each items as m, i (i)}
         {@const p = params(m)}
         <li>
           <div class="head">

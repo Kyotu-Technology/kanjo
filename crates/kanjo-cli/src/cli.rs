@@ -90,6 +90,15 @@ pub enum Command {
     /// Used by the cache guard UserPromptSubmit hook (reads JSON on stdin)
     #[command(hide = true)]
     CacheGuard,
+    /// Keep the prompt cache of an idle session warm (beta); without a value, show whether it is
+    Warm {
+        /// Hours after the last turn (2 to 12), off, or default to follow Settings
+        #[arg(value_name = "2-12|off|default")]
+        hours: Option<String>,
+        /// Session id (default: CLAUDE_CODE_SESSION_ID, so "! kanjo warm 6" works inside Claude Code)
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+    },
     /// Cost per day
     Daily(ReportArgs),
     /// Cost per week

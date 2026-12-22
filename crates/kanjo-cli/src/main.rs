@@ -84,7 +84,8 @@ fn dispatch(command: Command, g: &Global, lang: &mut Lang) -> CliResult<()> {
         Command::Demo { port, no_open, days, seed_only, seed } => return setup::demo(g, port, no_open, days, seed_only, seed),
         _ => {}
     }
-    let mut app = App::new(g, true)?;
+    // `kanjo warm` runs inside sessions and opens no database, so it follows the locale.
+    let mut app = App::new(g, !matches!(command, Command::Warm { .. }))?;
     *lang = app.lang;
     let result = run(&mut app, command);
     *lang = app.lang;
@@ -100,6 +101,7 @@ fn run(app: &mut App, command: Command) -> CliResult<()> {
         Command::Status => data::status(app),
         Command::Doctor => data::doctor(app),
         Command::Daily(a) => reports::run(app, Report::Daily, &a),
+        Command::Warm { hours, session } => setup::warm(app, hours.as_deref(), session),
         Command::Weekly(a) => reports::run(app, Report::Weekly, &a),
         Command::Monthly(a) => reports::run(app, Report::Monthly, &a),
         Command::Session(a) => reports::run(app, Report::Session, &a),

@@ -1,7 +1,12 @@
-import type { CacheReport } from '../../lib/api/contract';
+import type { CacheReport, ExpiryGroup } from '../../lib/api/contract';
 import { fmt, t, tk, tn } from '../../lib/i18n/index.svelte';
 
-export type Part = 'session' | 'agents';
+export type Part = 'session' | 'agents' | 'keep_warm';
+
+/** The keepalive part that prevents a group, if this version of the page knows it. */
+export function partOf(g: ExpiryGroup): Part | null {
+  return g.prevented_by === 'session' || g.prevented_by === 'agents' || g.prevented_by === 'keep_warm' ? g.prevented_by : null;
+}
 
 export interface Verdict {
   state: 'no_data' | 'none' | 'idle_only' | 'preventable' | 'switch_on' | 'already_on';
@@ -20,11 +25,11 @@ export function verdict(r: CacheReport, on: Record<Part, boolean> | null): Verdi
   const count = r.expiries.reduce((a, g) => a + g.count, 0);
   const tokens = r.expiries.reduce((a, g) => a + g.rewritten_tokens, 0);
   const cost = r.expiries.reduce<number | null>((a, g) => (a === null || g.cost_usd_estimate === null ? null : a + g.cost_usd_estimate), 0);
-  const helped = r.expiries.filter((g) => g.count > 0 && (g.prevented_by === 'session' || g.prevented_by === 'agents'));
-  const preventable = helped.reduce((a, g) => a + g.count, 0);
+  const helped = r.expiries.filter((g) => g.preventable > 0 && partOf(g));
+  const preventable = helped.reduce((a, g) => a + g.preventable, 0);
   const offGroups = on ? helped.filter((g) => !on[g.prevented_by as Part]) : [];
   const off = offGroups.map((g) => g.prevented_by as Part);
-  const base = { count, tokens, cost, preventable, off, offCount: offGroups.reduce((a, g) => a + g.count, 0) };
+  const base = { count, tokens, cost, preventable, off, offCount: offGroups.reduce((a, g) => a + g.preventable, 0) };
   if (count === 0) return { ...base, state: r.hit_ratio === null ? 'no_data' : 'none' };
   if (preventable === 0) return { ...base, state: 'idle_only' };
   if (!on) return { ...base, state: 'preventable' };
@@ -39,7 +44,7 @@ export function sentences(r: CacheReport, v: Verdict): string[] {
   const first =
     v.cost === null ? tn('cache.verdict.expired_unpriced', v.count, { days, tokens }) : tn('cache.verdict.expired', v.count, { days, tokens, cost: fmt.money(v.cost) });
   const names = v.off.map((p) => tk(`cache.part.${p}`));
-  const parts = names.length > 1 ? t('cache.verdict.and', { a: names[0], b: names[1] }) : (names[0] ?? '');
+  const parts = names.length > 1 ? t('cache.verdict.and', { a: names.slice(0, -1).join(', '), b: names[names.length - 1] }) : (names[0] ?? '');
   const second =
     v.state === 'idle_only'
       ? t('cache.verdict.idle_only')

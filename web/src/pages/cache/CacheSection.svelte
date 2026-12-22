@@ -106,7 +106,7 @@
     <Card title={t('pages.insights.cache_box.breakers_title')} {refreshing}>
       {#if c.breakers.length}
         <ul class="breakers">
-          {#each c.breakers as b (b.change.ts + b.change.target)}
+          {#each c.breakers as b, i (i)}
             <li>
               <span class="kind">{kindName(b.change.kind)}</span>
               <div>
@@ -133,7 +133,7 @@
         caption={t('pages.insights.cache_box.misses_title')}
         rows={c.recent_misses}
         columns={missColumns}
-        rowKey={(m) => m.session_id + m.ts}
+        rowKey={(m) => String(c.recent_misses.indexOf(m))}
         bind:sortKey={missSort}
         bind:sortDir={missDir}
         dense

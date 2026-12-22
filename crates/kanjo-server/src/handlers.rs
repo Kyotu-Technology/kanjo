@@ -10,7 +10,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{middleware, Json, Router};
 use kanjo_core::api::*;
-use kanjo_core::config::Config;
+use kanjo_core::cache_state::{self, valid_session_id};
+use kanjo_core::config::{Config, KeepaliveConfig};
+use kanjo_core::keep_warm;
 use kanjo_core::settings::Settings;
 use kanjo_setup::service::ServiceState;
 use rusqlite::OptionalExtension;
@@ -38,6 +40,7 @@ pub fn router(state: AppState) -> Router {
         .route("/sessions", get(sessions))
         .route("/sessions/{id}", get(session))
         .route("/sessions/{id}/transcript", get(transcript))
+        .route("/sessions/{id}/keep-warm", get(session_keep_warm).put(set_session_keep_warm))
         .route("/turns", get(turns))
         .route("/projects", get(projects))
         .route("/projects/{id}", patch(patch_project))
@@ -195,6 +198,61 @@ async fn transcript(
     .map(Json)
 }
 
+/// Refuses an id that names neither a stored session nor one with cache state,
+/// so no request creates a file for an invented id.
+fn known_session(i: &Inner, id: &str) -> Result<(), ApiErr> {
+    let known = valid_session_id(id)
+        && ((!i.demo && cache_state::read(&i.paths.cache_state_dir(), id).is_some())
+            || i.store.read(|c| Ok(c.query_row("SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1)", [id], |r| r.get(0))?))?);
+    known.then_some(()).ok_or_else(|| ApiErr::not_found("no such session"))
+}
+
+/// From disk: `kanjo uninstall` switches keep-warm off there while the server runs.
+fn keepalive_config(i: &Inner) -> Result<KeepaliveConfig, ApiErr> {
+    Ok(Config::load(&i.paths)?.keepalive)
+}
+
+async fn session_keep_warm(State(s): State<AppState>, ApiPath(id): ApiPath<String>) -> ApiResult<SessionKeepWarm> {
+    s.db(move |i, ctx| {
+        known_session(i, &id)?;
+        if i.demo {
+            return Ok(SessionKeepWarm {
+                state: KeepWarmState::Disabled,
+                default_hours: keep_warm::DEFAULT_HOURS,
+                chosen_hours: None,
+                until: None,
+                cache_expires_at: None,
+            });
+        }
+        Ok(keep_warm::status(&i.paths, &keepalive_config(i)?, &id, ctx.now))
+    })
+    .await
+    .map(Json)
+}
+
+async fn set_session_keep_warm(
+    State(s): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+    caller: Caller,
+    ApiJson(req): ApiJson<SessionKeepWarmRequest>,
+) -> ApiResult<SessionKeepWarm> {
+    if s.is_demo() {
+        return Err(ApiErr::disabled("keep warm is disabled in demo mode"));
+    }
+    s.db(move |i, ctx| {
+        known_session(i, &id)?;
+        let config = keepalive_config(i)?;
+        if !config.keep_warm {
+            return Err(ApiErr::invalid("keep warm is off; turn it on in Settings"));
+        }
+        keep_warm::choose_hours(&i.paths, &id, req.hours)?;
+        audit(i, &caller, "keep_warm.set", &format!("session:{id}"), json!({ "hours": req.hours }))?;
+        Ok(keep_warm::status(&i.paths, &config, &id, ctx.now))
+    })
+    .await
+    .map(Json)
+}
+
 async fn patch_project(State(s): State<AppState>, ApiPath(id): ApiPath<i64>, ApiJson(p): ApiJson<ProjectPatch>) -> ApiResult<Project> {
     s.db(move |i, ctx| Ok(kanjo_analytics::update_project(&i.store, &ctx, id, &p)?)).await.map(Json)
 }
@@ -332,10 +390,14 @@ fn hook_status(i: &Inner, ctx: &kanjo_core::Ctx) -> Result<HookStatus, ApiErr> {
             service_installed: false,
             keepalive_installed: false,
             keepalive_agents_installed: false,
+            keep_warm_installed: false,
+            keep_warm_hours: keep_warm::DEFAULT_HOURS,
             cache_guard_installed: false,
         }
     } else {
-        kanjo_setup::hook_status(&i.paths, &i.config())
+        let mut config = i.config();
+        config.keepalive = keepalive_config(i).unwrap_or(config.keepalive);
+        kanjo_setup::hook_status(&i.paths, &config)
     };
     status.last_statusline_at = last;
     Ok(status)
@@ -402,11 +464,13 @@ async fn system(State(s): State<AppState>, ApiQuery(q): ApiQuery) -> ApiResult<S
 
 /// The installer saves the config it is given to config.toml, so it gets the
 /// file's own content rather than the server's (which may carry overrides such
-/// as port 0); the statusline section it changes is copied back.
+/// as port 0); the statusline and keepalive sections it changes are copied back.
 fn with_disk_config<T>(i: &Inner, f: impl FnOnce(&mut Config) -> kanjo_core::Result<T>) -> Result<T, ApiErr> {
     let mut disk = Config::load(&i.paths)?;
     let out = f(&mut disk)?;
-    i.config.write().unwrap_or_else(|e| e.into_inner()).statusline = disk.statusline;
+    let mut config = i.config.write().unwrap_or_else(|e| e.into_inner());
+    config.statusline = disk.statusline;
+    config.keepalive = disk.keepalive;
     Ok(out)
 }
 
@@ -456,11 +520,13 @@ async fn set_keepalive(State(s): State<AppState>, caller: Caller, ApiJson(req): 
     s.db(move |i, ctx| {
         let exe = kanjo_setup::current_exe().map_err(kanjo_core::Error::from)?;
         let version = i.store.read(claude_code_version)?;
-        let report = kanjo_setup::claude::set_keepalive(&i.paths, &req, &exe, version.as_deref())?;
+        let report = with_disk_config(i, |config| kanjo_setup::claude::set_keepalive(&i.paths, config, &req, &exe, version.as_deref()))?;
         let detail = json!({
             "session": req.session,
             "agents": req.agents,
             "cache_guard": req.cache_guard,
+            "keep_warm": req.keep_warm,
+            "keep_warm_hours": req.keep_warm_hours,
             "changed": report.changed,
             "settings_backup": report.backup.as_ref().and_then(|b| b.file_name()).map(|n| n.to_string_lossy().into_owned()),
         });

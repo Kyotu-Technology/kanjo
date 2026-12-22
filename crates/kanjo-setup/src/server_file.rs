@@ -87,8 +87,9 @@ enum Probe {
     Live(ServerRecord),
 }
 
-fn probe(paths: &Paths) -> Probe {
-    let Ok(mut f) = File::open(paths.server_file()) else { return Probe::Missing };
+/// Whether a process holds the lock (`None` where files cannot be locked) and what the file says.
+fn read_record(paths: &Paths) -> Option<(Option<bool>, Option<ServerRecord>)> {
+    let mut f = File::open(paths.server_file()).ok()?;
     let held = match f.try_lock() {
         Ok(()) => {
             let _ = f.unlock();
@@ -99,6 +100,11 @@ fn probe(paths: &Paths) -> Probe {
     };
     let mut text = String::new();
     let record = f.read_to_string(&mut text).ok().and_then(|_| serde_json::from_str::<ServerRecord>(&text).ok());
+    Some((held, record))
+}
+
+fn probe(paths: &Paths) -> Probe {
+    let Some((held, record)) = read_record(paths) else { return Probe::Missing };
     match (held, record) {
         (Some(true), Some(r)) => Probe::Live(r),
         (None, Some(r)) if r.answers() => Probe::Live(r),
@@ -113,6 +119,11 @@ pub fn live(paths: &Paths) -> Option<ServerRecord> {
         Probe::Live(r) => Some(r),
         _ => None,
     }
+}
+
+/// `live` for the status line: never connects, so it finds no server where files cannot be locked.
+pub fn live_by_lock(paths: &Paths) -> Option<ServerRecord> {
+    read_record(paths).filter(|(held, _)| *held == Some(true))?.1
 }
 
 /// The server using this data directory, if one is alive and accepts connections.

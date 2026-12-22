@@ -1,15 +1,19 @@
 //! Commands that set Kanjo up on this machine or start the dashboard: up,
-//! serve, demo, open, service, token rotate and uninstall.
+//! serve, demo, open, service, token rotate and uninstall, and keep-warm of one session.
 
 use crate::app::{out, App, Global};
 use crate::cli::ServiceAction;
 #[cfg(feature = "server")]
 use crate::error::Failure;
 use crate::error::{fail, CliResult};
+use crate::fmt;
 use crate::i18n::Lang;
-use kanjo_core::api::HookInstallRequest;
+use kanjo_core::api::{HookInstallRequest, KeepWarmState};
+use kanjo_core::cache_state;
 use kanjo_core::config::{Config, EncryptionMode};
+use kanjo_core::keep_warm::{self, MAX_HOURS, MIN_HOURS};
 use kanjo_core::paths::Paths;
+use kanjo_core::Ctx;
 use kanjo_setup::claude::StatuslineSlot;
 use kanjo_setup::server_file::{self, ServerRecord};
 use kanjo_setup::service::ServiceState;
@@ -633,6 +637,102 @@ pub fn service(app: &mut App, action: &ServiceAction) -> CliResult<()> {
             Ok(())
         }
     }
+}
+
+/// Shows keep-warm of a session, after changing its hours when `hours` is given.
+pub fn warm(app: &App, hours: Option<&str>, session: Option<String>) -> CliResult<()> {
+    let lang = app.lang;
+    let choice = match hours {
+        None => None,
+        Some("default") => Some(None),
+        Some("off") => Some(Some(0)),
+        Some(h) => match h.strip_suffix('h').unwrap_or(h).parse().ok().filter(|n| (MIN_HOURS..=MAX_HOURS).contains(n)) {
+            Some(n) => Some(Some(n)),
+            None => {
+                return Err(fail(
+                    tr!(
+                        lang,
+                        "\"{h}\" is not a number of hours Kanjo can keep a cache warm for.",
+                        "\"{h}\" to nie jest liczba godzin, przez jaką Kanjo może podtrzymywać cache."
+                    ),
+                    tr!(lang, "pass {MIN_HOURS} to {MAX_HOURS}, off or default.", "podaj od {MIN_HOURS} do {MAX_HOURS}, off albo default."),
+                ))
+            }
+        },
+    };
+    if !app.config.keepalive.keep_warm {
+        return Err(fail(
+            lang.t("keep-warm is switched off.", "podtrzymanie cache bezczynnej sesji jest wyłączone.").into(),
+            lang.t(
+                "switch it on in the dashboard, under Settings, Prompt cache keepalive.",
+                "włącz je w pulpicie: Ustawienia, Podtrzymanie pamięci podręcznej.",
+            )
+            .into(),
+        ));
+    }
+    let Some(id) = session.or_else(|| std::env::var("CLAUDE_CODE_SESSION_ID").ok()).filter(|s| !s.is_empty()) else {
+        return Err(fail(
+            lang.t("no session was named.", "nie podano sesji.").into(),
+            lang.t(
+                "run \"! kanjo warm\" inside Claude Code, or pass --session ID.",
+                "uruchom \"! kanjo warm\" w Claude Code albo podaj --session ID.",
+            )
+            .into(),
+        ));
+    };
+    if keep_warm::chosen_hours(&app.paths, &id).is_none() && cache_state::read(&app.paths.cache_state_dir(), &id).is_none() {
+        return Err(fail(
+            tr!(lang, "Kanjo knows no session \"{id}\".", "Kanjo nie zna sesji \"{id}\"."),
+            lang.t(
+                "check the id; a session is known once Kanjo's status line has run in it.",
+                "sprawdź identyfikator; sesja jest znana, gdy pasek stanu Kanjo choć raz się w niej pokaże.",
+            )
+            .into(),
+        ));
+    }
+    if let Some(hours) = choice {
+        keep_warm::choose_hours(&app.paths, &id, hours)?;
+    }
+    let ctx = Ctx::system();
+    let s = keep_warm::status(&app.paths, &app.config.keepalive, &id, ctx.now);
+    if app.json {
+        return app.print_json(&s);
+    }
+    let hours = s.chosen_hours.unwrap_or(s.default_hours);
+    let origin = match s.chosen_hours {
+        Some(_) => lang.t("chosen for this session", "wybrane dla tej sesji"),
+        None => lang.t("the default", "domyślnie"),
+    };
+    let until = s.until.unwrap_or(ctx.now);
+    let (at, left) = (fmt::when(&ctx, until), fmt::duration(lang, until - ctx.now));
+    out(&match s.state {
+        KeepWarmState::Holding => tr!(
+            lang,
+            "The cache of this session is kept warm until {at} ({left} left): {hours} h after its last turn ({origin}).",
+            "Cache tej sesji jest podtrzymywany do {at} (jeszcze {left}): {hours} h od ostatniej tury ({origin})."
+        ),
+        KeepWarmState::Ready => tr!(
+            lang,
+            "The cache of this session will be kept warm for {hours} h after the next turn ends ({origin}).",
+            "Cache tej sesji będzie podtrzymywany przez {hours} h od końca następnej tury ({origin})."
+        ),
+        KeepWarmState::Off | KeepWarmState::Disabled => tr!(
+            lang,
+            "The cache of this session is not kept warm ({origin}).",
+            "Cache tej sesji nie jest podtrzymywany ({origin})."
+        ),
+        KeepWarmState::Unavailable => tr!(
+            lang,
+            "The cache of this session cannot be kept warm now ({hours} h, {origin}): it lives 5 minutes, or its lifetime is not known yet.",
+            "Cache tej sesji nie może być teraz podtrzymywany ({hours} h, {origin}): żyje 5 minut albo jego czas życia nie jest jeszcze znany."
+        ),
+        KeepWarmState::Ended => tr!(
+            lang,
+            "The cache of this session is not kept warm any more. The next turn starts a new hold of {hours} h ({origin}).",
+            "Cache tej sesji nie jest już podtrzymywany. Następna tura rozpocznie nowe podtrzymanie na {hours} h ({origin})."
+        ),
+    });
+    Ok(())
 }
 
 /// Writes a new access token. A running server read the old one at start-up

@@ -237,6 +237,7 @@ export default {
       retention_apply: 'Daily cleanup',
       token_rotate: 'Replaced the access token',
       keepalive_set: 'Changed the cache keepalive',
+      keep_warm_set: 'Changed keep warm for a session',
     },
   },
 };

@@ -101,7 +101,7 @@
     {/if}
   {/snippet}
   {#snippet table()}
-    <DataTable caption={t('pages.usage.over_time')} rows={[...data].reverse()} {columns} rowKey={(r) => r.key} dense>
+    <DataTable caption={t('pages.usage.over_time')} rows={[...data].reverse()} {columns} rowKey={(r) => String(data.indexOf(r))} dense>
       {#snippet cell(row, col)}
         {#if col.key === 'bucket'}{row.label}{:else if col.key === 'total'}<strong>{tableFormat(total(row))}</strong>{:else}{tableFormat(row.values[col.key] ?? 0)}{/if}
       {/snippet}

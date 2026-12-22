@@ -23,7 +23,7 @@
 
 <div bind:this={el} class="tt" style="left:{left}px;top:{Math.max(0, y)}px" aria-hidden="true">
   <p class="title">{title}</p>
-  {#each rows as r (r.label)}
+  {#each rows as r, i (i)}
     <p class="row">
       {#if r.color}<span class="key" style="background:{r.color}"></span>{/if}
       <span class="v">{r.value}</span>

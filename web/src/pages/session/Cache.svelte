@@ -62,7 +62,7 @@
     <p class="sub">{t('pages.session.cache.misses_none')}</p>
   {:else}
     <ol class="misses">
-      {#each misses as m (m.ts)}
+      {#each misses as m, i (i)}
         <li>
           <span class="when">{fmt.time(m.ts)}</span>
           <div>
@@ -72,7 +72,7 @@
             {#if m.correlated_changes.length}
               <p class="before">{t('pages.session.cache.before')}</p>
               <ul class="changes">
-                {#each m.correlated_changes as ch (ch.ts + ch.target)}
+                {#each m.correlated_changes as ch, j (j)}
                   <li>
                     <Icon name="settings" size={14} />
                     {t('pages.session.cache.change_line', { what: kindText(ch.kind), target: ch.target, duration: fmt.duration(Math.max(60_000, m.ts - ch.ts)) })}

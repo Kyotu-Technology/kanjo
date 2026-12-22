@@ -632,6 +632,139 @@ async fn demo_mode_refuses_the_hook_installer() {
     let _: IngestStatus = r.json();
 }
 
+/// A server that is no demo, over temporary directories, with one stored session `s-1` of a recent Claude Code.
+async fn installation() -> (Fx, Paths) {
+    let dir = tempfile::tempdir().unwrap();
+    let opts = options(dir.path(), false);
+    std::fs::create_dir_all(&opts.paths.claude_dir).unwrap();
+    let state = AppState::open(&opts).await.unwrap();
+    state.set_port(PORT);
+    let ts = kanjo_core::time::now_ms();
+    let (store, _) = kanjo_ops::open_store(&opts.paths, &opts.config).unwrap();
+    store
+        .write(|tx| {
+            let project_id = kanjo_core::store::write::upsert_project(tx, "-work-shop", Some("/work/shop"), ts)?;
+            let row = kanjo_core::model::RequestRow {
+                message_id: "msg_1".into(),
+                session_id: "s-1".into(),
+                project_id,
+                ts,
+                model: "claude-opus-5-5".into(),
+                cc_version: Some("2.1.355".into()),
+                ..Default::default()
+            };
+            kanjo_core::store::write::insert_request(tx, &row, kanjo_core::pricing::PriceTable::embedded())
+        })
+        .unwrap();
+    let token = kanjo_ops::token::load_or_create(&opts.paths).unwrap();
+    (Fx { app: router(state.clone()), state, token, _dir: dir }, opts.paths)
+}
+
+#[tokio::test]
+async fn the_keepalive_route_sets_keep_warm_and_its_default_hours() {
+    let (fx, paths) = installation().await;
+    let uri = "/api/v1/system/keepalive";
+    let saved = || Config::load(&paths).unwrap().keepalive;
+    for hours in [1, 13] {
+        let r = fx.call("PUT", uri, Some(json!({ "keep_warm": true, "keep_warm_hours": hours }))).await;
+        assert_eq!((r.status, r.error_code().as_str()), (StatusCode::BAD_REQUEST, "invalid"), "{hours}");
+    }
+    assert!(!paths.claude_settings().exists() && !saved().keep_warm, "a refused change writes nothing");
+
+    let r = fx.call("PUT", uri, Some(json!({ "keep_warm": true, "keep_warm_hours": 6 }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let hooks: HookStatus = r.json();
+    assert!(hooks.keep_warm_installed && !hooks.keepalive_installed);
+    assert_eq!((hooks.keep_warm_hours, saved().keep_warm, saved().keep_warm_hours), (6, true, 6));
+    assert!(std::fs::read_to_string(paths.claude_settings()).unwrap().contains("asyncRewake"));
+    let last: AuditPage = fx.get("/api/v1/audit?limit=1").await;
+    let detail = &last.items[0].detail;
+    assert_eq!((&detail["keep_warm"], &detail["keep_warm_hours"]), (&json!(true), &json!(6)));
+
+    let hooks: HookStatus = fx.call("PUT", uri, Some(json!({ "keep_warm": false }))).await.json();
+    assert_eq!((hooks.keep_warm_installed, hooks.keep_warm_hours, saved().keep_warm), (false, 6, false), "the hours are kept");
+
+    let on_disk = std::fs::read_to_string(paths.config_file()).unwrap();
+    let edited = on_disk.replace("keep_warm_hours = 6", "keep_warm_hours = 9").replace("session = false", "session = true");
+    std::fs::write(paths.config_file(), edited).unwrap();
+    let system: Value = fx.get("/api/v1/system").await;
+    assert_eq!(system["hooks"]["keep_warm_hours"], 9, "the section is read from the file, as the hook reads it");
+    assert_eq!(fx.audit_actions().await.iter().filter(|a| *a == "keepalive.set").count(), 2);
+}
+
+#[tokio::test]
+async fn keep_warm_is_chosen_per_session() {
+    let (fx, paths) = installation().await;
+    let uri = "/api/v1/sessions/s-1/keep-warm";
+    let chosen = paths.cache_state_dir().join("s-1.warm");
+    let k: SessionKeepWarm = fx.get(uri).await;
+    assert_eq!((k.state, k.default_hours, k.chosen_hours), (KeepWarmState::Disabled, 4, None));
+    let r = fx.call("PUT", uri, Some(json!({ "hours": 3 }))).await;
+    assert_eq!((r.status, r.error_code().as_str()), (StatusCode::BAD_REQUEST, "invalid"), "off in Settings");
+
+    let r = fx.call("PUT", "/api/v1/system/keepalive", Some(json!({ "keep_warm": true }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    for hours in [1, 13] {
+        let r = fx.call("PUT", uri, Some(json!({ "hours": hours }))).await;
+        assert_eq!((r.status, r.error_code().as_str()), (StatusCode::BAD_REQUEST, "invalid"), "{hours}");
+    }
+    assert!(!chosen.exists());
+
+    let now = kanjo_core::time::now_ms();
+    let expires_at = now + 3_600_000;
+    let cache = kanjo_core::cache_state::CacheState { expires_at, recache_tokens_if_cold: None, ttl: Some("1h".into()), model_id: None };
+    for id in ["s-1", "s-live"] {
+        kanjo_core::cache_state::write(&paths.cache_state_dir(), id, &cache, now).unwrap();
+    }
+    let k: SessionKeepWarm = fx.call("PUT", uri, Some(json!({ "hours": 3 }))).await.json();
+    assert_eq!((k.state, k.chosen_hours, k.cache_expires_at), (KeepWarmState::Ready, Some(3), Some(expires_at)));
+    let last: AuditPage = fx.get("/api/v1/audit?limit=1").await;
+    let e = &last.items[0];
+    assert_eq!((e.action.as_str(), e.target.as_str(), &e.detail["hours"]), ("keep_warm.set", "session:s-1", &json!(3)));
+    let k: SessionKeepWarm = fx.call("PUT", uri, Some(json!({ "hours": 0 }))).await.json();
+    assert_eq!((k.state, k.chosen_hours), (KeepWarmState::Off, Some(0)));
+    let k: SessionKeepWarm = fx.call("PUT", uri, Some(json!({ "hours": null }))).await.json();
+    assert_eq!((k.state, k.chosen_hours), (KeepWarmState::Ready, None));
+    assert!(!chosen.exists(), "following the default leaves no file");
+    let r = fx.call("PUT", "/api/v1/sessions/s-live/keep-warm", Some(json!({ "hours": 2 }))).await;
+    assert_eq!(r.status, StatusCode::OK, "a session known only by its cache state");
+
+    let files = || std::fs::read_dir(paths.cache_state_dir()).unwrap().count();
+    let before = files();
+    for id in ["s-invented", "a.b", "..%2Fs-1", &"x".repeat(129)] {
+        let uri = format!("/api/v1/sessions/{id}/keep-warm");
+        let r = fx.send(fx.req("GET", &uri).body(Body::empty()).unwrap()).await;
+        assert_eq!((r.status, r.error_code().as_str()), (StatusCode::NOT_FOUND, "not_found"), "GET {id}");
+        let r = fx.call("PUT", &uri, Some(json!({ "hours": 3 }))).await;
+        assert_eq!((r.status, r.error_code().as_str()), (StatusCode::NOT_FOUND, "not_found"), "PUT {id}");
+    }
+    assert_eq!(files(), before, "no file for an unknown id");
+
+    let body = || Body::from(r#"{"hours":5}"#);
+    let r = fx.send(fx.req("PUT", uri).header(header::CONTENT_TYPE, "application/json").body(body()).unwrap()).await;
+    assert_eq!((r.status, r.error_code().as_str()), (StatusCode::FORBIDDEN, "forbidden"), "missing CSRF header");
+    for method in ["GET", "PUT"] {
+        let req = Request::builder().method(method).uri(uri).header(header::HOST, HOST).header("x-kanjo-csrf", "1");
+        let r = fx.send(req.header(header::CONTENT_TYPE, "application/json").body(body()).unwrap()).await;
+        assert_eq!((r.status, r.error_code().as_str()), (StatusCode::UNAUTHORIZED, "unauthorized"), "{method}");
+    }
+    assert!(!chosen.exists());
+    assert_eq!(fx.audit_actions().await.iter().filter(|a| *a == "keep_warm.set").count(), 4, "refused changes are not audited");
+}
+
+#[tokio::test]
+async fn demo_mode_shows_keep_warm_as_disabled_and_refuses_changes() {
+    let fx = demo().await;
+    let sessions: SessionList = fx.get("/api/v1/sessions?limit=1").await;
+    let uri = format!("/api/v1/sessions/{}/keep-warm", sessions.items[0].id);
+    let k: SessionKeepWarm = fx.get(&uri).await;
+    assert_eq!((k.state, k.chosen_hours, k.until, k.cache_expires_at), (KeepWarmState::Disabled, None, None, None));
+    let r = fx.call("PUT", &uri, Some(json!({ "hours": 3 }))).await;
+    assert_eq!((r.status, r.error_code().as_str()), (StatusCode::FORBIDDEN, "disabled"));
+    let r = fx.send(fx.req("GET", "/api/v1/sessions/s-invented/keep-warm").body(Body::empty()).unwrap()).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
 #[tokio::test]
 async fn published_events_arrive_on_the_stream() {
     let fx = demo().await;

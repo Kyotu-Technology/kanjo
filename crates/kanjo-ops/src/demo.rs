@@ -770,7 +770,7 @@ impl Gen<'_> {
                 for j in 0..self.rng.range(1, 3) {
                     events.push(event(t + (8 + 4 * j) * SECOND, KEEPALIVE_AGENT, Some("workflow-subagent")));
                 }
-                let wake = t + 55 * MINUTE_MS;
+                let wake = t + kanjo_core::keep_warm::WAKE_AFTER_MS;
                 events.push(event(wake, KEEPALIVE_WAKE, None));
                 self.events.extend(events);
                 let turn = wake + self.rng.range(8, 25) * SECOND;

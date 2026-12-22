@@ -113,7 +113,7 @@ fn model_mix_reprices_subagents_and_short_turns() {
     let s = &mix[1];
     assert_eq!(
         (s.code.as_str(), s.to_model.as_str(), s.scope.as_str(), s.affected_requests),
-        ("short_turns_to_sonnet", "claude-sonnet-5-5", "main", 20)
+        ("short_turns_to_sonnet", "claude-sonnet-5-6", "main", 20)
     );
     assert!((s.current_usd - 40.08).abs() < 1e-6 && (s.saving_usd - 20.04).abs() < 1e-6, "{s:?}");
 }
@@ -240,7 +240,71 @@ fn keepalive_chain_is_needed_only_when_it_reaches_an_ordinary_request() {
         }
     }
     let k = insights(&t.store, &ctx()).unwrap().cache.keepalive;
-    assert_eq!((k.wakes, k.confirmed, k.needed, k.saved_tokens_estimate), (6, 6, 3, 120_000));
+    assert_eq!((k.wakes, k.confirmed, k.needed, k.saved_tokens_estimate), (6, 6, 3, 40_000), "a chain spares one rewrite");
+}
+
+#[test]
+fn keepalive_chain_of_an_idle_session_is_needed_only_when_someone_came_back() {
+    let wakes = 7;
+    // Return time after the last wake turn, requests per wake turn -> needed wakes, tokens spared.
+    let cases = [
+        (Some(30 * MIN), 1, 7, 40_600),
+        (Some(8 * MIN), 1, 6, 40_500),
+        (Some(30 * MIN), 2, 7, 40_600),
+        (Some(61 * MIN), 1, 0, 0),
+        (None, 1, 0, 0),
+        (None, 2, 0, 0),
+    ];
+    for (back, per_turn, needed, saved) in cases {
+        let t = store();
+        let p = t.project("shop");
+        let start = NOW - DAY_MS;
+        t.insert(&cached(p, "s1", start, 0, 40_000));
+        let mut last = start;
+        for n in 0..wakes {
+            let wake = last + 50 * MIN;
+            event(&t, "s1", wake, "KeepaliveWake");
+            for i in 1..=per_turn {
+                last = wake + i * 10_000;
+                t.insert(&cached(p, "s1", last, 40_000 + n * 100, 100));
+            }
+        }
+        if let Some(gap) = back {
+            t.insert(&cached(p, "s1", last + gap, 40_700, 100));
+        }
+        let k = insights(&t.store, &ctx()).unwrap().cache.keepalive;
+        let got = (k.wakes, k.confirmed, k.needed, k.saved_tokens_estimate);
+        assert_eq!(got, (wakes, wakes, needed, saved), "back {back:?}, {per_turn} per turn");
+    }
+}
+
+#[test]
+fn a_return_right_after_a_wake_turn_is_told_apart_from_that_turn_by_its_stop() {
+    // Requests after the last ordinary one at 0:00, with a wake at 50:00 whose turn stops at 50:20.
+    for (requests, needed) in [(vec![52, 61], 0), (vec![62], 1)] {
+        let t = store();
+        let p = t.project("shop");
+        let start = NOW - DAY_MS;
+        t.insert(&cached(p, "s1", start, 0, 40_000));
+        event(&t, "s1", start + 50 * MIN, "KeepaliveWake");
+        t.insert(&cached(p, "s1", start + 50 * MIN + 10_000, 40_000, 100));
+        event(&t, "s1", start + 50 * MIN + 20_000, "Stop");
+        for m in &requests {
+            t.insert(&cached(p, "s1", start + m * MIN, 40_000, 100));
+        }
+        assert_eq!(insights(&t.store, &ctx()).unwrap().cache.keepalive.needed, needed, "{requests:?}");
+    }
+    let t = store();
+    let p = t.project("shop");
+    let start = NOW - DAY_MS;
+    t.insert(&cached(p, "s1", start, 0, 40_000));
+    for wake in [start + 50 * MIN, start + 100 * MIN] {
+        event(&t, "s1", wake, "KeepaliveWake");
+        t.insert(&cached(p, "s1", wake + 10_000, 40_000, 100));
+        event(&t, "s1", wake + 20_000, "Stop");
+    }
+    t.insert(&cached(p, "s1", start + 102 * MIN, 40_000, 100));
+    assert_eq!(insights(&t.store, &ctx()).unwrap().cache.keepalive.needed, 1, "back two minutes after the last wake");
 }
 
 #[test]

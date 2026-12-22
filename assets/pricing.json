@@ -1,6 +1,6 @@
 {
-  "version": "2026-11-25",
-  "source": "LiteLLM model_prices_and_context_window.json (litellm_provider=anthropic)",
+  "version": "2026-12-22",
+  "source": "LiteLLM model_prices_and_context_window.json (litellm_provider=anthropic) of 2026-11-25; claude-opus-5-6 and claude-sonnet-5-6 from Anthropic's pricing page",
   "currency": "USD",
   "models": {
     "claude-fable-5": {
@@ -174,6 +174,15 @@
       "max_input_tokens": 1000000,
       "max_output_tokens": 128000
     },
+    "claude-opus-5-6": {
+      "input_cost_per_token": 0.000004,
+      "output_cost_per_token": 0.00002,
+      "cache_read_input_token_cost": 2E-7,
+      "cache_creation_input_token_cost": 0.000005,
+      "cache_creation_input_token_cost_above_1hr": 0.000008,
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 128000
+    },
     "claude-sonnet-4-5": {
       "input_cost_per_token": 0.000003,
       "output_cost_per_token": 0.000015,
@@ -211,6 +220,15 @@
       "max_output_tokens": 128000
     },
     "claude-sonnet-5-5": {
+      "input_cost_per_token": 0.000002,
+      "output_cost_per_token": 0.00001,
+      "cache_read_input_token_cost": 1E-7,
+      "cache_creation_input_token_cost": 0.0000025,
+      "cache_creation_input_token_cost_above_1hr": 0.000004,
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 128000
+    },
+    "claude-sonnet-5-6": {
       "input_cost_per_token": 0.000002,
       "output_cost_per_token": 0.00001,
       "cache_read_input_token_cost": 1E-7,

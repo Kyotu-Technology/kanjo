@@ -51,7 +51,7 @@
     />
   {/snippet}
   {#snippet table()}
-    <DataTable caption={t('dashboard.activity.title')} rows={[...data].reverse()} {columns} rowKey={(r) => r.key} dense>
+    <DataTable caption={t('dashboard.activity.title')} rows={[...data].reverse()} {columns} rowKey={(r) => String(data.indexOf(r))} dense>
       {#snippet cell(row, col)}
         {#if col.key === 'hour'}{row.label}{:else}{fmt.money(row.values.cost)}{/if}
       {/snippet}

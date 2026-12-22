@@ -88,14 +88,35 @@ describe('mock system and settings', () => {
 
   test('keepalive sets the desired state of both parts, is audited and goes with disconnecting', async () => {
     const { api } = client();
-    const off = await api.setKeepalive({ session: false, agents: true, cache_guard: true });
-    expect(off).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: true, cache_guard_installed: true, session_hooks_installed: true });
+    const off = await api.setKeepalive({ session: false, agents: true, cache_guard: true, keep_warm: true, keep_warm_hours: 6 });
+    expect(off).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: true, cache_guard_installed: true, keep_warm_installed: true, keep_warm_hours: 6, session_hooks_installed: true });
     expect((await api.system()).hooks.keepalive_agents_installed).toBe(true);
-    expect((await api.audit()).items[0]).toMatchObject({ action: 'keepalive.set', detail: { session: false, agents: true, cache_guard: true } });
-    await api.setKeepalive({ session: true, agents: true, cache_guard: false });
+    expect((await api.audit()).items[0]).toMatchObject({ action: 'keepalive.set', detail: { session: false, agents: true, cache_guard: true, keep_warm: true, keep_warm_hours: 6 } });
+    expect((await api.setKeepalive({ session: true, agents: true, cache_guard: false, keep_warm: true, keep_warm_hours: null })).keep_warm_hours).toBe(6);
+    await expect(api.setKeepalive({ session: true, agents: true, cache_guard: false, keep_warm: true, keep_warm_hours: 13 })).rejects.toMatchObject({ code: 'invalid', status: 400 });
     await api.installHooks({ statusline: true, session_hooks: true, service: false });
     expect((await api.system()).hooks.keepalive_installed).toBe(true);
-    expect(await api.removeHooks()).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: false, cache_guard_installed: false });
+    expect(await api.removeHooks()).toMatchObject({ keepalive_installed: false, keepalive_agents_installed: false, keep_warm_installed: false, cache_guard_installed: false });
+  });
+
+  test('keep-warm of a session follows the default, its own choice and the switch, and is audited', async () => {
+    const { api } = client();
+    const all = (await api.sessions({ limit: 1000 })).items;
+    const states = await Promise.all(all.map(async (s) => ({ id: s.id, k: await api.sessionKeepWarm(s.id), cache: (await api.session(s.id)).status?.cache ?? null })));
+    for (const { k, cache } of states) expect(k.cache_expires_at).toBe(cache?.expires_at ?? null);
+    expect(states.map((s) => s.k.state)).toEqual(expect.arrayContaining(['holding', 'ready', 'unavailable']));
+    const { id, k } = states.find((s) => s.k.state === 'holding')!;
+    expect(k).toMatchObject({ default_hours: 4, chosen_hours: null });
+    expect((await api.session(id)).events.some((e) => e.event === 'SessionEnd')).toBe(false);
+    const six = await api.setSessionKeepWarm(id, { hours: 6 });
+    expect(six).toMatchObject({ state: 'holding', chosen_hours: 6, until: k.until! + 2 * 3_600_000 });
+    expect((await api.audit()).items[0]).toMatchObject({ action: 'keep_warm.set', target: id, detail: { hours: 6 } });
+    expect(await api.setSessionKeepWarm(id, { hours: 0 })).toMatchObject({ state: 'off', chosen_hours: 0, until: null });
+    expect(await api.setSessionKeepWarm(id, { hours: null })).toEqual(k);
+    await expect(api.setSessionKeepWarm(id, { hours: 1 })).rejects.toMatchObject({ code: 'invalid', status: 400 });
+    await expect(api.sessionKeepWarm('missing')).rejects.toMatchObject({ code: 'not_found', status: 404 });
+    await api.setKeepalive({ session: true, agents: true, cache_guard: false, keep_warm: false, keep_warm_hours: null });
+    expect((await api.sessionKeepWarm(id)).state).toBe('disabled');
   });
 
   test('the demo scenario reports demo mode and refuses to change Claude Code settings, as kanjo demo does', async () => {
@@ -107,7 +128,7 @@ describe('mock system and settings', () => {
     expect((await api.settings()).onboarding_done).toBe(false);
     await expect(api.installHooks({ statusline: true, session_hooks: true, service: false })).rejects.toMatchObject({ code: 'disabled', status: 403 });
     await expect(api.removeHooks()).rejects.toMatchObject({ code: 'disabled', status: 403 });
-    await expect(api.setKeepalive({ session: true, agents: false, cache_guard: false })).rejects.toMatchObject({ code: 'disabled', status: 403 });
+    await expect(api.setKeepalive({ session: true, agents: false, cache_guard: false, keep_warm: false, keep_warm_hours: null })).rejects.toMatchObject({ code: 'disabled', status: 403 });
     expect((await client().api.system()).demo).toBe(false);
   });
 });

@@ -237,6 +237,7 @@ const pl: typeof en = {
       retention_apply: 'Codzienne porządkowanie',
       token_rotate: 'Wymieniono token dostępu',
       keepalive_set: 'Zmieniono podtrzymanie pamięci podręcznej',
+      keep_warm_set: 'Zmieniono podtrzymanie jednej sesji',
     },
   },
 };
