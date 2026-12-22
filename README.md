@@ -67,7 +67,7 @@ The name comes from the Japanese 勘定 (kanjō), the reckoning: the bill you as
 
 **Is our plan the right one?** Kanjo compares the API-equivalent value of your usage with what your subscription costs and suggests keeping the plan, moving up or down a tier (Pro, Max and Ultra, or the Standard and Premium seats of the Team plan), or switching to API billing.
 
-**Where are we wasting money?** The Cache page shows how much comes back from the prompt cache, why it broke and what its expiries cost. Three beta switches, all off by default, deal with expiry: the keepalive renews the cache while a session or an agent waits on long work, [keep-warm](docs/features.md#keep-warm) renews it for 2 to 12 hours after you leave a session, and a confirmation holds a prompt that would send a large expired context again. The Insights page suggests a cheaper model mix with an estimated saving, and lists sessions close to their context limit.
+**Where are we wasting money?** The Cache page shows how much comes back from the prompt cache, why it broke and what its expiries cost. Beta switches, all off by default, deal with expiry: the keepalive renews the cache while a session or an agent waits on long work, [keep-warm](docs/features.md#keep-warm) renews it for 2 to 12 hours after you leave a session, and a confirmation holds a prompt that would send a large expired context again. The Insights page suggests a cheaper model mix with an estimated saving, and lists sessions close to their context limit.
 
 **Will someone tell me before it happens?** Alerts fire at limit thresholds, when the forecast says a limit will run out before it resets, on budgets per project, client, day, week or month, and on cost spikes, runaway sessions and agent loops. They appear in the dashboard and as desktop notifications; nothing goes by e-mail or chat.
 
@@ -78,7 +78,7 @@ The name comes from the Japanese 勘定 (kanjō), the reckoning: the bill you as
 </p>
 <p align="center"><sub>Limits, Usage and Cache, on demo data.</sub></p>
 
-**Inside Claude Code**, `kanjo up` installs a status line such as `Opus | $1.23 | 5h 42% 59m | 7d 63% 2d23h`, with a second line that counts down the prompt cache, such as `cache 12m 123K | warm 3h12m left`. If you already have one, Kanjo runs in front of it in chain mode and your status line keeps showing.
+**Inside Claude Code**, `kanjo up` installs a status line such as `Opus | $1.23 | 5h 42% 59m | 7d 63% 2d23h`, with a second line that counts down the prompt cache, such as `cache 12m 123K`, and with keep-warm on also `warm 3h12m left`. If you already have one, Kanjo runs in front of it in chain mode and your status line keeps showing.
 
 **Getting the numbers out**: `kanjo daily`, `weekly`, `monthly`, `session` and `blocks` print tables, CSV with `--csv` or JSON in ccusage's shape with `--json`; `kanjo export` writes seven views to CSV or JSON, and the same data is served by the local [JSON API](docs/api.md).
 

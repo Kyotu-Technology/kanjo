@@ -67,7 +67,7 @@ Nazwa pochodzi od japońskiego 勘定 (kanjō), czyli rachunku: tego, o który p
 
 **Czy mamy dobry plan?** Kanjo porównuje wartość Twojego użycia po cenach API z ceną subskrypcji i radzi zostać przy obecnym planie, przejść poziom wyżej lub niżej (Pro, Max i Ultra albo stanowiska Standard i Premium w planie Team) albo przejść na rozliczenie za API.
 
-**Gdzie przepalamy pieniądze?** Strona Cache pokazuje, ile wraca z cache promptów, dlaczego cache się zepsuł i ile kosztują jego wygaśnięcia. Wygasaniem zajmują się trzy przełączniki w wersji beta, domyślnie wyłączone: podtrzymywanie odnawia cache, gdy sesja lub agent czeka na długą pracę, [keep-warm](docs/features.md#keep-warm) odnawia go przez 2 do 12 godzin po odejściu od sesji, a potwierdzenie wstrzymuje prompt, który wysłałby ponownie duży, wygasły kontekst. Strona Wskazówki podpowiada tańszy dobór modeli z szacowaną oszczędnością i wymienia sesje bliskie limitu kontekstu.
+**Gdzie przepalamy pieniądze?** Strona Cache pokazuje, ile wraca z cache promptów, dlaczego cache się zepsuł i ile kosztują jego wygaśnięcia. Wygasaniem zajmują się przełączniki w wersji beta, domyślnie wyłączone: podtrzymywanie odnawia cache, gdy sesja lub agent czeka na długą pracę, [keep-warm](docs/features.md#keep-warm) odnawia go przez 2 do 12 godzin po odejściu od sesji, a potwierdzenie wstrzymuje prompt, który wysłałby ponownie duży, wygasły kontekst. Strona Wskazówki podpowiada tańszy dobór modeli z szacowaną oszczędnością i wymienia sesje bliskie limitu kontekstu.
 
 **Czy ktoś mnie uprzedzi, zanim to się stanie?** Alerty odpalają się po przekroczeniu progów limitu, gdy prognoza mówi, że limit skończy się przed resetem, przy budżetach na projekt, klienta, dzień, tydzień lub miesiąc oraz przy skokach kosztów, sesjach, które wymknęły się spod kontroli, i pętlach agentów. Widać je na dashboardzie i jako powiadomienia systemowe; nic nie idzie e-mailem ani na komunikator.
 
@@ -78,7 +78,7 @@ Nazwa pochodzi od japońskiego 勘定 (kanjō), czyli rachunku: tego, o który p
 </p>
 <p align="center"><sub>Limity, Zużycie i Cache na danych demo.</sub></p>
 
-**W samym Claude Code** `kanjo up` instaluje statusline, na przykład `Opus | $1.23 | 5h 42% 59m | 7d 63% 2d23h`, z drugą linią, która odlicza czas życia cache promptów, na przykład `cache 12m 123K | warm 3h12m left`. Jeśli masz już własny, Kanjo staje przed nim w trybie łańcucha (chain mode), a Twój statusline nadal jest widoczny.
+**W samym Claude Code** `kanjo up` instaluje statusline, na przykład `Opus | $1.23 | 5h 42% 59m | 7d 63% 2d23h`, z drugą linią, która odlicza czas życia cache promptów, na przykład `cache 12m 123K`, a przy włączonym keep-warm także `warm 3h12m left`. Jeśli masz już własny, Kanjo staje przed nim w trybie łańcucha (chain mode), a Twój statusline nadal jest widoczny.
 
 **Wyciąganie liczb**: `kanjo daily`, `weekly`, `monthly`, `session` i `blocks` drukują tabele, z `--csv` CSV, a z `--json` JSON w kształcie ccusage; `kanjo export` zapisuje siedem widoków do CSV lub JSON, a te same dane udostępnia lokalne [API JSON](docs/api.md).
 
