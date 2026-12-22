@@ -1273,8 +1273,11 @@ fn statusline_shows_keep_warm_behind_the_countdown() {
     payload["prompt_cache"]["warm"] = false.into();
     assert_eq!(cache_line(&payload, false), "cache expired");
 
+    env.cache_expires_in("sess-1", 600, "1h");
     payload["prompt_cache"] = serde_json::json!({"warm": false, "ttl": "1h", "expires_at": null});
     cache_line(&payload, false);
+    let state: Value = serde_json::from_slice(&std::fs::read(env.cache_file("sess-1.json")).unwrap()).unwrap();
+    assert!(state["expires_at"].as_i64().unwrap() <= now_ms() && state["recache_tokens_if_cold"] == 80400, "{state}");
     assert_eq!(ended(env.keepalive(&stop_payload("sess-1", false), &[])), (Some(0), String::new()), "a cache reported cold is not woken");
 }
 

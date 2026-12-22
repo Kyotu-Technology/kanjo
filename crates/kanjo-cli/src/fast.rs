@@ -78,7 +78,7 @@ pub fn statusline(home: Option<PathBuf>, claude_dir: Option<PathBuf>, no_color: 
         let cold = || {
             r.cache.as_ref().filter(|c| c.warm == Some(false))?;
             let old = cache_state::read(&dir, &r.session_id).filter(|s| s.expires_at > now)?;
-            Some(CacheState { expires_at: now, recache_tokens_if_cold: None, ..old })
+            Some(CacheState { expires_at: now, ..old })
         };
         if let Some(state) = CacheState::from_record(r).or_else(cold) {
             let _ = cache_state::write(&dir, &r.session_id, &state, now);
