@@ -33,7 +33,7 @@ Request bodies are limited to 256 KiB; a larger one gets `413` with code `invali
 | GET | `/api/v1/sessions` | | `SessionList` (range, `project`, `q`, `sort`, `limit`, `offset`) |
 | GET | `/api/v1/sessions/{id}` | | `SessionDetail` |
 | GET | `/api/v1/sessions/{id}/transcript` | | `Transcript`; `403 disabled` unless the viewer is enabled, `404` in demo mode; audited |
-| GET | `/api/v1/sessions/{id}/keep-warm` | | `SessionKeepWarm`; `404` for a session Kanjo does not know; always `disabled` in demo mode |
+| GET | `/api/v1/sessions/{id}/keep-warm` | | `SessionKeepWarm`; `404` for a session Kanjo does not know; in demo mode the `state` is always `disabled` |
 | PUT | `/api/v1/sessions/{id}/keep-warm` | `SessionKeepWarmRequest` | `SessionKeepWarm`; `400 invalid` when keep-warm is off in Settings or `hours` is out of range; `404` for a session Kanjo does not know; `403 disabled` in demo mode; audited as `keep_warm.set` |
 | GET | `/api/v1/turns` | | `Turn[]`, most expensive first (range, `project`, `limit`) |
 | GET | `/api/v1/projects` | | `Project[]` |
