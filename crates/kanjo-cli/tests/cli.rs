@@ -1169,9 +1169,10 @@ fn a_running_turn_is_not_woken_and_one_without_a_stop_event_resumes_the_wait() {
     let state = || json(&env.run(&["warm", "--session", "sess-1", "--json"]))["state"].clone();
     let marker = env.home.join("keepalive/sess-1");
     for end in ["Interrupt", "StopFailure"] {
-        let mut waiter = env.keepalive(&stop_payload("sess-1", false), &[("KANJO_KEEPALIVE_DELAY_SECS", "3")]);
+        let mut waiter = env.keepalive(&stop_payload("sess-1", false), &[("KANJO_KEEPALIVE_DELAY_SECS", "8")]);
         let start = Instant::now();
-        while !marker.exists() && start.elapsed() < Duration::from_secs(2) {
+        while !marker.exists() {
+            assert!(start.elapsed() < Duration::from_secs(8), "no waiter");
             std::thread::sleep(Duration::from_millis(20));
         }
         send(end);
@@ -1179,7 +1180,7 @@ fn a_running_turn_is_not_woken_and_one_without_a_stop_event_resumes_the_wait() {
         send("UserPromptSubmit");
         send("UserPromptSubmit");
         assert_eq!(state(), "ready");
-        std::thread::sleep(Duration::from_secs(3));
+        std::thread::sleep(Duration::from_secs(8).saturating_sub(start.elapsed()));
         still_waits(&mut waiter);
         send(end);
         assert_eq!(ended(waiter).0, Some(2), "{end}");
