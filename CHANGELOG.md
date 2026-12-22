@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- Prompt cache keepalive, workflow agents: the instruction now says that the 240 seconds are for a whole reply, the waits of all its calls added up. Agents kept to the limit in each call but sent several in one reply, which run one after another, so their 5-minute cache still expired.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added
