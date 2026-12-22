@@ -24,7 +24,7 @@
 </picture>
 <p align="center"><sub>Every figure in the screenshots is synthetic demo data from <code>kanjo demo</code>.</sub></p>
 
-| ~18 MB | 0 | 492 | 14 | 5 | 24 |
+| ~18 MB | 0 | 590 | 14 | 5 | 26 |
 | :---: | :---: | :---: | :---: | :---: | :---: |
 | one binary: collector, API and dashboard | outbound connections, checked by a zero-egress test in CI | Rust and web UI tests on every pull request and weekly on main | CI jobs on Ubuntu, macOS and Windows | release targets, each signed and shipped with SBOM and provenance | priced models; an unknown one is never guessed |
 
@@ -67,18 +67,18 @@ The name comes from the Japanese 勘定 (kanjō), the reckoning: the bill you as
 
 **Is our plan the right one?** Kanjo compares the API-equivalent value of your usage with what your subscription costs and suggests keeping the plan, moving up or down a tier (Pro, Max and Ultra, or the Standard and Premium seats of the Team plan), or switching to API billing.
 
-**Where are we wasting money?** The Cache page shows how much comes back from the prompt cache, why it broke and whether sessions or agents lose their cache to expiry, which the keepalive can prevent. The Insights page suggests a cheaper model mix with an estimated saving, and lists sessions close to their context limit.
+**Where are we wasting money?** The Cache page shows how much comes back from the prompt cache, why it broke and what its expiries cost. Beta switches, all off by default, deal with expiry: the keepalive renews the cache while a session or an agent waits on long work, [keep-warm](docs/features.md#keep-warm) renews it for 2 to 12 hours after you leave a session, and a confirmation holds a prompt that would send a large expired context again. The Insights page suggests a cheaper model mix with an estimated saving, and lists sessions close to their context limit.
 
 **Will someone tell me before it happens?** Alerts fire at limit thresholds, when the forecast says a limit will run out before it resets, on budgets per project, client, day, week or month, and on cost spikes, runaway sessions and agent loops. They appear in the dashboard and as desktop notifications; nothing goes by e-mail or chat.
 
 <p align="center">
   <img src="docs/screenshots/limits.png" width="32%" alt="The Limits page: 5-hour and weekly meters, the daily budget until the weekly reset and the 5-hour blocks of the last week">
   <img src="docs/screenshots/usage.png" width="32%" alt="The Usage page: cost over time by model, breakdown by project, cost by weekday and hour and what changed since last week">
-  <img src="docs/screenshots/insights.png" width="32%" alt="The Insights page: plan fit, cheaper models for routine work, sessions close to their context limit and cache reuse">
+  <img src="docs/screenshots/cache.png" width="32%" alt="The Cache page: cache reuse, expiries by day and by kind with their extra cost, and what the keepalive saved">
 </p>
-<p align="center"><sub>Limits, Usage and Insights, on demo data.</sub></p>
+<p align="center"><sub>Limits, Usage and Cache, on demo data.</sub></p>
 
-**Inside Claude Code**, `kanjo up` installs a status line such as `Opus | $1.23 | 5h 42% 59m | 7d 63% 2d23h`. If you already have one, Kanjo runs in front of it in chain mode and your status line keeps showing.
+**Inside Claude Code**, `kanjo up` installs a status line such as `Opus | $1.23 | 5h 42% 59m | 7d 63% 2d23h`, with a second line that counts down the prompt cache, such as `cache 12m 123K`, and with keep-warm on also `warm 3h12m left`. If you already have one, Kanjo runs in front of it in chain mode and your status line keeps showing.
 
 **Getting the numbers out**: `kanjo daily`, `weekly`, `monthly`, `session` and `blocks` print tables, CSV with `--csv` or JSON in ccusage's shape with `--json`; `kanjo export` writes seven views to CSV or JSON, and the same data is served by the local [JSON API](docs/api.md).
 
@@ -121,7 +121,7 @@ Rolling out AI coding agents and want cost, control and security to hold up? [Ta
 
 ## Acknowledgements
 
-Kanjo stands on ideas from tools that came before it. ccusage shaped the period reports and their `--json` format, cctally's local dashboard, limit forecasts and cost per percent of the weekly limit shaped the Limits page, Claude-Code-Usage-Monitor the confidence labels and history-based limit estimates, and ccstatusline the status line and its chain mode. Prices come from the model price data published by the LiteLLM project.
+Kanjo stands on ideas from tools that came before it. ccusage shaped the period reports and their `--json` format, cctally's local dashboard, limit forecasts and cost per percent of the weekly limit shaped the Limits page, Claude-Code-Usage-Monitor the confidence labels and history-based limit estimates, and ccstatusline the status line and its chain mode. Prices come from the model price data published by the LiteLLM project, and for Opus 5.6 and Sonnet 5.6 from Anthropic's pricing page.
 
 ## Contributing, security and licence
 
