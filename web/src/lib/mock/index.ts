@@ -182,7 +182,7 @@ export async function handle(ds: Dataset, method: string, path: string, params: 
         const { hours } = await readBody<SessionKeepWarmRequest>(init);
         if (hours === null) ds.keepWarm.delete(id);
         else if (validHours(hours)) ds.keepWarm.set(id, hours);
-        else throw new HttpError(400, 'invalid', 'hours must be 0 (off) or 2 to 7');
+        else throw new HttpError(400, 'invalid', 'hours must be 0 (off) or 2 to 12');
         auditEntry(ds, 'keep_warm.set', id, { hours });
       }
       return json(v.sessionKeepWarm(ds, id));
@@ -282,7 +282,7 @@ export async function handle(ds: Dataset, method: string, path: string, params: 
       if (ds.scenario === 'demo') throw new HttpError(403, 'disabled', 'the hook installer is disabled in demo mode');
       const r = await readBody<KeepaliveRequest>(init);
       const keep_warm_hours = r.keep_warm_hours ?? ds.hooks.keep_warm_hours;
-      if (!validHours(keep_warm_hours)) throw new HttpError(400, 'invalid', 'keep_warm_hours must be 0 or 2 to 7');
+      if (!validHours(keep_warm_hours)) throw new HttpError(400, 'invalid', 'keep_warm_hours must be 0 or 2 to 12');
       ds.hooks = { ...ds.hooks, keepalive_installed: r.session, keepalive_agents_installed: r.agents, cache_guard_installed: r.cache_guard, keep_warm_installed: r.keep_warm, keep_warm_hours };
       auditEntry(ds, 'keepalive.set', 'settings.json', { session: r.session, agents: r.agents, cache_guard: r.cache_guard, keep_warm: r.keep_warm, keep_warm_hours: r.keep_warm_hours });
       return json(ds.hooks);

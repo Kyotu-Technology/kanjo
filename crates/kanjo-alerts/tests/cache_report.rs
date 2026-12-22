@@ -105,7 +105,7 @@ fn keep_warm_prevents_idle_expiries_of_a_one_hour_cache_within_its_longest_hold(
     let p = t.project("shop");
     let s = NOW - DAY_MS;
     for (session, gap, w5, w1h) in
-        [("at-limit", 7 * HOUR, 0, 30_000), ("too-long", 7 * HOUR + 1, 0, 30_000), ("five-minutes", 10 * MIN, 30_000, 0)]
+        [("at-limit", 12 * HOUR, 0, 30_000), ("too-long", 12 * HOUR + 1, 0, 30_000), ("five-minutes", 10 * MIN, 30_000, 0)]
     {
         t.insert(&req(p, session, s, 0, w5, w1h));
         t.insert(&req(p, session, s + gap, 0, w5, w1h));

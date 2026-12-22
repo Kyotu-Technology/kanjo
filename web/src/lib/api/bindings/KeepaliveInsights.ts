@@ -21,7 +21,7 @@ needed: number,
  */
 turn_tokens: number, turn_cost_usd: number | null, 
 /**
- * Estimate: cache-read tokens of the keepalive turns of needed wakes, which would have been written again.
+ * Estimate: cache-read tokens that would have been written again, once for each chain of needed wakes.
  */
 saved_tokens_estimate: number, 
 /**

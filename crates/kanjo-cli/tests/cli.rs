@@ -928,6 +928,18 @@ fn keepalive_wakes_the_session_while_agents_run() {
 }
 
 #[test]
+fn background_work_that_never_ends_is_not_waited_on_past_the_longest_hold() {
+    let env = Env::new();
+    let payload = keepalive_payload("sess-2", SUBAGENT_TASK).replace(r#""cwd""#, r#""stop_hook_active":true,"cwd""#);
+    for (hours, code) in [(13, 0), (11, 2)] {
+        let since = now_ms() - hours * 3_600_000;
+        std::fs::write(env.cache_file("sess-2.idle"), format!(r#"{{"since":{since}}}"#)).unwrap();
+        assert_eq!(ended(env.keepalive(&payload, &[])).0, Some(code), "{hours} h");
+    }
+    assert_eq!(wake_lines(&env).len(), 1);
+}
+
+#[test]
 fn keepalive_stands_down_when_a_later_stop_replaces_the_marker() {
     let env = Env::new();
     let mut cmd = env.cmd(&["keepalive"]);
@@ -1245,8 +1257,8 @@ fn warm_shows_and_changes_keep_warm_of_a_session() {
     for id in ["unknown", "../config", "a b"] {
         refused(&["warm", "4", "--session", id], "knows no session");
     }
-    for hours in ["1", "8", "0", "4m", "x", ""] {
-        refused(&["warm", hours, "--session", "sess-1"], "2 to 7, off or default");
+    for hours in ["1", "13", "0", "4m", "x", ""] {
+        refused(&["warm", hours, "--session", "sess-1"], "2 to 12, off or default");
     }
     assert!(!env.cache_file("sess-1.warm").exists());
 

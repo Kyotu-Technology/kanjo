@@ -11,7 +11,7 @@ use axum::routing::{get, patch, post, put};
 use axum::{middleware, Json, Router};
 use kanjo_core::api::*;
 use kanjo_core::cache_state::{self, valid_session_id};
-use kanjo_core::config::Config;
+use kanjo_core::config::{Config, KeepaliveConfig};
 use kanjo_core::keep_warm;
 use kanjo_core::settings::Settings;
 use kanjo_setup::service::ServiceState;
@@ -207,6 +207,11 @@ fn known_session(i: &Inner, id: &str) -> Result<(), ApiErr> {
     known.then_some(()).ok_or_else(|| ApiErr::not_found("no such session"))
 }
 
+/// From disk: `kanjo uninstall` switches keep-warm off there while the server runs.
+fn keepalive_config(i: &Inner) -> Result<KeepaliveConfig, ApiErr> {
+    Ok(Config::load(&i.paths)?.keepalive)
+}
+
 async fn session_keep_warm(State(s): State<AppState>, ApiPath(id): ApiPath<String>) -> ApiResult<SessionKeepWarm> {
     s.db(move |i, ctx| {
         known_session(i, &id)?;
@@ -219,7 +224,7 @@ async fn session_keep_warm(State(s): State<AppState>, ApiPath(id): ApiPath<Strin
                 cache_expires_at: None,
             });
         }
-        Ok(keep_warm::status(&i.paths, &i.config().keepalive, &id, ctx.now))
+        Ok(keep_warm::status(&i.paths, &keepalive_config(i)?, &id, ctx.now))
     })
     .await
     .map(Json)
@@ -236,7 +241,7 @@ async fn set_session_keep_warm(
     }
     s.db(move |i, ctx| {
         known_session(i, &id)?;
-        let config = i.config().keepalive;
+        let config = keepalive_config(i)?;
         if !config.keep_warm {
             return Err(ApiErr::invalid("keep warm is off; turn it on in Settings"));
         }

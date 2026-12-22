@@ -19,7 +19,7 @@ const pl: typeof en = {
       many: 'W ostatnich {days} dniach pamięć podręczna promptu wygasła {count} razy i około {tokens} tokenów zapisano ponownie.',
       other: 'W ostatnich {days} dniach pamięć podręczna promptu wygasła {count} razy i około {tokens} tokenów zapisano ponownie.',
     }),
-    idle_only: 'Podtrzymanie nie zapobiegłoby żadnemu z nich: każde nastąpiło po ponad 7 godzinach bezczynności albo w sesji, której pamięć podręczna żyje tylko 5 minut.',
+    idle_only: 'Podtrzymanie nie zapobiegłoby żadnemu z nich: każde nastąpiło po ponad 12 godzinach bezczynności albo w sesji, której pamięć podręczna żyje tylko 5 minut.',
     preventable: plural({
       one: 'Jednego z nich można było uniknąć dzięki podtrzymaniu.',
       few: '{count} z nich można było uniknąć dzięki podtrzymaniu.',
@@ -84,7 +84,7 @@ const pl: typeof en = {
     about: {
       main_waiting: 'Subagent lub workflow działał dłużej, niż trwa pamięć podręczna, więc czekająca na niego rozmowa została zapisana do pamięci od nowa.',
       agent: 'Agent czekał dłużej niż jego 5-minutowa pamięć podręczna, na przykład na długie polecenie, i zapisał swój kontekst od nowa.',
-      main_idle: 'Wróciłeś po przerwie dłuższej, niż trwa pamięć podręczna. Podtrzymanie bezczynnej sesji obejmuje przerwy do 7 godzin, gdy pamięć żyje godzinę.',
+      main_idle: 'Wróciłeś po przerwie dłuższej, niż trwa pamięć podręczna. Podtrzymanie bezczynnej sesji obejmuje przerwy do 12 godzin, gdy pamięć żyje godzinę.',
     },
   },
   recent: {

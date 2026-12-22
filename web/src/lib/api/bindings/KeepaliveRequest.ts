@@ -13,6 +13,6 @@ cache_guard: boolean,
  */
 keep_warm: boolean, 
 /**
- * Default hours: 0 (only sessions with their own choice) or 2 to 7; None keeps the current value.
+ * Default hours: 0 (only sessions with their own choice) or 2 to 12; None keeps the current value.
  */
 keep_warm_hours: number | null, };

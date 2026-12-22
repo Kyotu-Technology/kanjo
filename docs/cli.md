@@ -21,7 +21,7 @@ Every command accepts `--home DIR` (the data directory), `--claude-dir DIR` (Cla
 | `kanjo retention apply` | Apply the retention settings now |
 | `kanjo audit list`, `audit verify` | Show the audit log, check its hash chain |
 | `kanjo token rotate` | Replace the access token. A running server keeps accepting the old token, and the browsers signed in with it, until it restarts; the command says whether one is running |
-| `kanjo warm [2-7\|off\|default]` | Keep the prompt cache of one idle session warm for that many hours after its last turn, not at all, or as Settings says (beta). Without a value, show the state. `--session ID` names the session |
+| `kanjo warm [2-12\|off\|default]` | Keep the prompt cache of one idle session warm for that many hours after its last turn, not at all, or as Settings says (beta). Without a value, show the state. `--session ID` names the session |
 | `kanjo service install`, `uninstall`, `status` | Manage the background service on its own |
 | `kanjo uninstall` | Remove Kanjo from Claude Code and stop the service. `--purge-data`, `--yes` |
 | `kanjo completions SHELL` | Shell completion for bash, zsh, fish, elvish or PowerShell |

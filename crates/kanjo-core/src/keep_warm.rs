@@ -14,8 +14,10 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const MIN_HOURS: u8 = 2;
-/// The longest hold: with a wake every 50 minutes it takes the 8 wakes in a row Claude Code allows.
-pub const MAX_HOURS: u8 = 7;
+/// The longest hold. A wake reads the context at about a twentieth of what writing it
+/// again costs, so 14 wakes are still cheaper than one rewrite. Claude Code's own cap of
+/// 8 wakes in a row covers only hooks that exit quickly, so this is the limit that holds.
+pub const MAX_HOURS: u8 = 12;
 pub const DEFAULT_HOURS: u8 = 4;
 
 /// How long after a turn the waiter wakes the session: before Claude Code compacts
@@ -33,7 +35,7 @@ pub fn valid_hours(hours: u8) -> bool {
 }
 
 /// Hours read from a file a person may have edited, brought into range.
-fn in_range(hours: u8) -> u8 {
+pub fn in_range(hours: u8) -> u8 {
     if hours == 0 {
         0
     } else {
@@ -100,6 +102,12 @@ pub fn turn_ended(paths: &Paths, session_id: &str, continued: bool, now: i64) ->
 
 pub fn idle_since(paths: &Paths, session_id: &str) -> Option<i64> {
     read::<Idle>(session_file(paths, session_id, "idle")).map(|i| i.since)
+}
+
+/// Whether the last real turn ended less than `MAX_HOURS` ago: past that nothing wakes the
+/// session any more, not even background work that never ends.
+pub fn within_longest_hold(paths: &Paths, session_id: &str, now: i64) -> bool {
+    idle_since(paths, session_id).is_some_and(|since| now.saturating_sub(since) < i64::from(MAX_HOURS) * HOUR_MS)
 }
 
 /// Until when the session is held: `None` when keep-warm is off for it or no turn has ended.
@@ -216,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn the_longest_hold_needs_no_more_than_eight_wakes() {
+    fn the_longest_hold_takes_fourteen_wakes() {
         let until = i64::from(MAX_HOURS) * HOUR_MS;
         let (mut expires, mut turn, mut wakes) = (CACHE_TTL_MS, 0, 0);
         while expires < until {
@@ -224,7 +232,7 @@ mod tests {
             expires = turn + CACHE_TTL_MS;
             wakes += 1;
         }
-        assert_eq!(wakes, 8);
+        assert_eq!(wakes, 14);
     }
 
     #[test]
@@ -242,7 +250,8 @@ mod tests {
         let (_tmp, paths) = setup();
         turn_ended(&paths, "s1", false, NOW).unwrap();
         assert_eq!(hold_until(&paths, &on(0), "s1"), None);
-        assert_eq!(hold_until(&paths, &on(200), "s1"), Some(NOW + 7 * HOUR_MS));
+        assert_eq!(hold_until(&paths, &on(200), "s1"), Some(NOW + 12 * HOUR_MS));
+        assert!(within_longest_hold(&paths, "s1", NOW + 12 * HOUR_MS - 1) && !within_longest_hold(&paths, "s1", NOW + 12 * HOUR_MS));
         choose_hours(&paths, "s1", Some(3)).unwrap();
         assert_eq!(hold_until(&paths, &on(0), "s1"), Some(NOW + 3 * HOUR_MS));
         choose_hours(&paths, "s1", Some(0)).unwrap();
@@ -251,7 +260,7 @@ mod tests {
         choose_hours(&paths, "s1", None).unwrap();
         assert_eq!(hold_until(&paths, &on(4), "s1"), Some(NOW + 4 * HOUR_MS));
         assert_eq!(hold_until(&paths, &KeepaliveConfig::default(), "s1"), None);
-        for bad in [1, 8, 255] {
+        for bad in [1, 13, 255] {
             assert!(choose_hours(&paths, "s1", Some(bad)).is_err());
         }
         assert!(choose_hours(&paths, "../s1", Some(3)).is_err());

@@ -1,8 +1,8 @@
 import type { SessionKeepWarm } from './api/contract';
 import { fmt, t } from './i18n/index.svelte';
 
-/** Hours a session can be kept warm: the cache lives one hour by itself, and Claude Code stops after 8 wakes in a row. */
-const HOURS = [2, 3, 4, 5, 6, 7];
+/** Hours a session can be kept warm: the cache lives one hour by itself, and after 12 the wakes cost nearly as much as writing it again. */
+const HOURS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 const hoursText = (hours: number) => t('units.h', { h: hours });
 

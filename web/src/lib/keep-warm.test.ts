@@ -4,8 +4,8 @@ import { choices, describe, shown } from './keep-warm';
 
 const warm = (k: Partial<SessionKeepWarm>): SessionKeepWarm => ({ state: 'ready', default_hours: 4, chosen_hours: null, until: null, cache_expires_at: 1, ...k });
 
-test('a session offers the default, off and 2 to 7 hours', () => {
-  expect(choices(warm({})).map((c) => c.label)).toEqual(['Default (4 h)', 'Off', '2 h', '3 h', '4 h', '5 h', '6 h', '7 h']);
+test('a session offers the default, off and 2 to 12 hours', () => {
+  expect(choices(warm({})).map((c) => c.label)).toEqual(['Default (4 h)', 'Off', '2 h', '3 h', '4 h', '5 h', '6 h', '7 h', '8 h', '9 h', '10 h', '11 h', '12 h']);
   expect(choices(warm({ default_hours: 0 }))[0]).toEqual({ value: 'default', label: 'Default (off)' });
 });
 

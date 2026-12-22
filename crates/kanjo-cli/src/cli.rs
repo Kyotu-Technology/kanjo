@@ -92,8 +92,8 @@ pub enum Command {
     CacheGuard,
     /// Keep the prompt cache of an idle session warm (beta); without a value, show whether it is
     Warm {
-        /// Hours after the last turn (2 to 7), off, or default to follow Settings
-        #[arg(value_name = "2-7|off|default")]
+        /// Hours after the last turn (2 to 12), off, or default to follow Settings
+        #[arg(value_name = "2-12|off|default")]
         hours: Option<String>,
         /// Session id (default: CLAUDE_CODE_SESSION_ID, so "! kanjo warm 6" works inside Claude Code)
         #[arg(long, value_name = "ID")]

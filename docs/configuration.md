@@ -30,7 +30,7 @@ show_segment = false   # also print Kanjo's own segment when chaining
 [keepalive]
 session = true         # wake sessions waiting on background agents
 keep_warm = false      # keep the cache of idle sessions warm (beta)
-keep_warm_hours = 4    # default hours: 2 to 7, or 0 for only the sessions you choose
+keep_warm_hours = 4    # default hours: 2 to 12, or 0 for only the sessions you choose
 ```
 
 The `[keepalive]` section is written by the switches under Prompt cache keepalive in Settings. It says what the keepalive hook waits for once it is installed and installs nothing by itself, so `session = true`, the default, has no effect while no switch is on. It lives here because the hook never opens the database. Hours outside the range are read as the nearest value in it. The choice for a single session is not here but in the `cache-state` folder of the data directory, set on the page of the session or with `kanjo warm`.

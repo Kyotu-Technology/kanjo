@@ -665,7 +665,7 @@ async fn the_keepalive_route_sets_keep_warm_and_its_default_hours() {
     let (fx, paths) = installation().await;
     let uri = "/api/v1/system/keepalive";
     let saved = || Config::load(&paths).unwrap().keepalive;
-    for hours in [1, 8] {
+    for hours in [1, 13] {
         let r = fx.call("PUT", uri, Some(json!({ "keep_warm": true, "keep_warm_hours": hours }))).await;
         assert_eq!((r.status, r.error_code().as_str()), (StatusCode::BAD_REQUEST, "invalid"), "{hours}");
     }
@@ -698,7 +698,7 @@ async fn keep_warm_is_chosen_per_session() {
 
     let r = fx.call("PUT", "/api/v1/system/keepalive", Some(json!({ "keep_warm": true }))).await;
     assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
-    for hours in [1, 8] {
+    for hours in [1, 13] {
         let r = fx.call("PUT", uri, Some(json!({ "hours": hours }))).await;
         assert_eq!((r.status, r.error_code().as_str()), (StatusCode::BAD_REQUEST, "invalid"), "{hours}");
     }

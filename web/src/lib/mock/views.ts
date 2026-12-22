@@ -1132,7 +1132,7 @@ export function cacheReport(ds: Dataset): CacheReport {
       rewritten_tokens: of.reduce((a, e) => a + e.rewritten_tokens, 0),
       cost_usd_estimate: of.reduce<number | null>((a, e) => (a === null || e.cost_usd_estimate === null ? null : a + e.cost_usd_estimate), 0),
       prevented_by: prevented[kind],
-      preventable: of.filter((e) => kind !== 'main_idle' || (e.ttl_ms === HOUR && e.gap_ms <= 7 * HOUR)).length,
+      preventable: of.filter((e) => kind !== 'main_idle' || (e.ttl_ms === HOUR && e.gap_ms <= 12 * HOUR)).length,
     };
   });
   found.sort((a, b) => b.ts - a.ts || a.session_id.localeCompare(b.session_id));

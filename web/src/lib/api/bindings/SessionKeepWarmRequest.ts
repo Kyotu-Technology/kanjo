@@ -5,6 +5,6 @@
  */
 export type SessionKeepWarmRequest = { 
 /**
- * 0 (off) or 2 to 7; None follows the default.
+ * 0 (off) or 2 to 12; None follows the default.
  */
 hours: number | null, };

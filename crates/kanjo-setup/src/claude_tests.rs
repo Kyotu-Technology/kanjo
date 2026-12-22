@@ -561,7 +561,7 @@ fn switching_the_waiting_hook_off_leaves_the_other_prompt_hooks() {
 #[test]
 fn refused_keep_warm_changes_nothing() {
     let e = env(Some(FOREIGN_HOOKS));
-    for hours in [1, 8, 255] {
+    for hours in [1, 13, 255] {
         assert!(matches!(keep_warm(&e, false, true, Some(hours)), Err(Error::Invalid(_))), "{hours}");
     }
     for version in [None, Some("2.1.332")] {

@@ -569,7 +569,7 @@ dto! {
         /// Tokens and cost of the keepalive turns themselves.
         pub turn_tokens: i64,
         pub turn_cost_usd: Option<f64>,
-        /// Estimate: cache-read tokens of the keepalive turns of needed wakes, which would have been written again.
+        /// Estimate: cache-read tokens that would have been written again, once for each chain of needed wakes.
         pub saved_tokens_estimate: i64,
         /// Estimate in USD: those tokens at (1-hour cache write price - cache read price) of the turn's model; None when a model is unpriced.
         pub saved_usd_estimate: Option<f64>,
@@ -982,7 +982,7 @@ dto! {
         pub cache_guard: bool,
         /// Beta: also wake sessions nobody is using, for a number of hours after their last turn.
         pub keep_warm: bool,
-        /// Default hours: 0 (only sessions with their own choice) or 2 to 7; None keeps the current value.
+        /// Default hours: 0 (only sessions with their own choice) or 2 to 12; None keeps the current value.
         pub keep_warm_hours: Option<u8>,
     }
 
@@ -1015,7 +1015,7 @@ dto! {
 
     /// Request body of `PUT /api/v1/sessions/{id}/keep-warm`.
     pub struct SessionKeepWarmRequest {
-        /// 0 (off) or 2 to 7; None follows the default.
+        /// 0 (off) or 2 to 12; None follows the default.
         pub hours: Option<u8>,
     }
 

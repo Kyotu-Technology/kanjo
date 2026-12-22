@@ -106,7 +106,7 @@ describe('mock limits, insights, alerts and budgets', () => {
     ]);
     expect(r.expiries[0].cost_usd_estimate).toBeCloseTo((31_000 * (10 - 0.5)) / 1e6, 9);
     expect(r.expiries.map((g) => g.preventable)).toEqual([1, 1, 1]);
-    ds.records.push(rec(s + 200 * MIN + 8 * HOUR, null, tk(0, 0, 33_000)));
+    ds.records.push(rec(s + 200 * MIN + 13 * HOUR, null, tk(0, 0, 33_000)));
     expect(cacheReport(ds).expiries[2]).toMatchObject({ count: 2, preventable: 1 });
     ds.records.pop();
     ds.records[4] = rec(s + 70 * MIN, null, tk(25_000, 0, 31_000));

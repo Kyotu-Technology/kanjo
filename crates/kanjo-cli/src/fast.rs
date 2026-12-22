@@ -271,14 +271,12 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
     let config = || Config::load(&paths).map_or(KeepaliveConfig { session: false, ..Default::default() }, |c| c.keepalive);
     let on = config();
     let idle = on.keep_warm && attended;
-    if idle {
-        let continued = k.stop_hook_active == Some(serde_json::Value::Bool(true));
-        let _ = keep_warm::turn_ended(&paths, &session_id, continued, kanjo_core::time::now_ms());
-    }
     if !idle && !(agents && on.session) {
         let _ = std::fs::remove_file(&marker);
         return ExitCode::SUCCESS;
     }
+    let continued = k.stop_hook_active == Some(serde_json::Value::Bool(true));
+    let _ = keep_warm::turn_ended(&paths, &session_id, continued, kanjo_core::time::now_ms());
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
     let token = format!("{}-{nanos}", std::process::id());
     if std::fs::write(&marker, &token).is_err() {
@@ -294,11 +292,11 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
         let elapsed = SystemTime::now().duration_since(start).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
         let pause = if elapsed < delay { poll.min(delay - elapsed) } else { poll };
         if elapsed >= delay {
-            let on = config();
-            let background = agents && on.session;
+            let (on, now) = (config(), kanjo_core::time::now_ms());
+            let background = agents && on.session && keep_warm::within_longest_hold(&paths, &session_id, now);
             let until = keep_warm::hold_until(&paths, &on, &session_id).filter(|_| attended);
             let cache = cache_state::read(&paths.cache_state_dir(), &session_id);
-            match (Wait { elapsed, delay, background, until, cache: cache.as_ref(), now: kanjo_core::time::now_ms() }).step() {
+            match (Wait { elapsed, delay, background, until, cache: cache.as_ref(), now }).step() {
                 Step::Wait => {}
                 Step::Wake if release_marker(&marker, &token) => break background,
                 Step::Wake => return ExitCode::SUCCESS,

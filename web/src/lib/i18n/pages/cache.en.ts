@@ -66,7 +66,7 @@ export default {
     about: {
       main_waiting: 'A subagent or workflow ran longer than the cache lasts, so the conversation that waited for it was written to the cache again.',
       agent: 'An agent waited longer than its 5-minute cache, for example on a long command, and wrote its context again.',
-      main_idle: 'You came back after a break longer than the cache lasts. Keep warm covers breaks of up to 7 hours when the cache lives an hour.',
+      main_idle: 'You came back after a break longer than the cache lasts. Keep warm covers breaks of up to 12 hours when the cache lives an hour.',
     },
   },
   recent: {

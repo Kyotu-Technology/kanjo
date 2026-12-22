@@ -142,7 +142,7 @@ const pl: typeof en = {
     agents: 'Agenci workflow',
     agents_help: 'Dodaje hook SubagentStart, który każe agentom workflow czekać najwyżej 240 sekund w jednym wywołaniu, i ustawia BASH_MAX_TIMEOUT_MS oraz BASH_DEFAULT_TIMEOUT_MS na 240000 w settings.json, jeśli nie ustawiłeś ich sam. Ich 5-minutowa pamięć podręczna pozostaje wtedy ciepła.',
     warm: 'Podtrzymanie cache bezczynnej sesji',
-    warm_help: 'Podtrzymuje pamięć podręczną bezczynnej sesji nawet do 7 godzin od jej ostatniej tury, żeby po powrocie nie zapisywać całej rozmowy od nowa. Co 50 minut sesja jest budzona na krótką turę modelu, która zużywa trochę limitu. Wymaga Claude Code {version} lub nowszego, paska stanu Kanjo i godzinnej pamięci podręcznej.',
+    warm_help: 'Podtrzymuje pamięć podręczną bezczynnej sesji nawet do 12 godzin od jej ostatniej tury, żeby po powrocie nie zapisywać całej rozmowy od nowa. Co 50 minut sesja jest budzona na krótką turę modelu, która zużywa trochę limitu. Wymaga Claude Code {version} lub nowszego, paska stanu Kanjo i godzinnej pamięci podręcznej.',
     warm_hours: 'Domyślnie dla każdej sesji',
     warm_chosen: 'Tylko sesje, które wybiorę',
     warm_hours_help: 'Na stronie sesji możesz wybrać dla niej inny czas albo wyłączyć podtrzymanie.',
