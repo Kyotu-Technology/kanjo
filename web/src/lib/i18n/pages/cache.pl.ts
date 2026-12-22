@@ -19,7 +19,7 @@ const pl: typeof en = {
       many: 'W ostatnich {days} dniach pamięć podręczna promptu wygasła {count} razy i około {tokens} tokenów zapisano ponownie.',
       other: 'W ostatnich {days} dniach pamięć podręczna promptu wygasła {count} razy i około {tokens} tokenów zapisano ponownie.',
     }),
-    idle_only: 'Podtrzymanie nie zapobiegłoby żadnemu z nich: każde nastąpiło po przerwie, w której nic nie działało w tle, więc nie było na co czekać.',
+    idle_only: 'Podtrzymanie nie zapobiegłoby żadnemu z nich: każde nastąpiło po ponad 7 godzinach bezczynności albo w sesji, której pamięć podręczna żyje tylko 5 minut.',
     preventable: plural({
       one: 'Jednego z nich można było uniknąć dzięki podtrzymaniu.',
       few: '{count} z nich można było uniknąć dzięki podtrzymaniu.',
@@ -33,10 +33,10 @@ const pl: typeof en = {
       other: '{count} z nich można było uniknąć: podtrzymanie dla {parts} jest wyłączone.',
     }),
     already_on: plural({
-      one: 'Jedno z nich jest rodzaju, któremu zapobiega podtrzymanie, a podtrzymanie jest już włączone; mogło nastąpić przed jego włączeniem.',
-      few: '{count} z nich są rodzaju, któremu zapobiega podtrzymanie, a podtrzymanie jest już włączone; mogły nastąpić przed jego włączeniem.',
-      many: '{count} z nich jest rodzaju, któremu zapobiega podtrzymanie, a podtrzymanie jest już włączone; mogły nastąpić przed jego włączeniem.',
-      other: '{count} z nich jest rodzaju, któremu zapobiega podtrzymanie, a podtrzymanie jest już włączone; mogły nastąpić przed jego włączeniem.',
+      one: 'Jedno z nich jest rodzaju, któremu zapobiega podtrzymanie, a podtrzymanie jest już włączone; mogło nastąpić przed jego włączeniem albo podczas przerwy lub w sesji, której Twoje ustawienia nie obejmują.',
+      few: '{count} z nich są rodzaju, któremu zapobiega podtrzymanie, a podtrzymanie jest już włączone; mogły nastąpić przed jego włączeniem albo podczas przerw lub w sesjach, których Twoje ustawienia nie obejmują.',
+      many: '{count} z nich jest rodzaju, któremu zapobiega podtrzymanie, a podtrzymanie jest już włączone; mogły nastąpić przed jego włączeniem albo podczas przerw lub w sesjach, których Twoje ustawienia nie obejmują.',
+      other: '{count} z nich jest rodzaju, któremu zapobiega podtrzymanie, a podtrzymanie jest już włączone; mogły nastąpić przed jego włączeniem albo podczas przerw lub w sesjach, których Twoje ustawienia nie obejmują.',
     }),
     action: 'Włącz podtrzymanie',
     and: '{a} i {b}',
@@ -44,6 +44,7 @@ const pl: typeof en = {
   part: {
     session: 'głównej sesji',
     agents: 'agentów workflow',
+    keep_warm: 'bezczynnych sesji',
   },
   tiles: {
     title: 'Ponowne użycie pamięci podręcznej',
@@ -72,7 +73,8 @@ const pl: typeof en = {
     tokens: 'Zapisane ponownie',
     cost: 'Dodatkowy koszt',
     prevented_by: 'Zapobiega',
-    nothing: 'Nic; sesja była bezczynna',
+    nothing: 'Nic',
+    preventable: 'Do uniknięcia: {n} z {count}',
     keepalive_part: 'Podtrzymanie dla {part}',
     kind: {
       main_waiting: 'Główna sesja czekająca na pracę w tle',
@@ -82,7 +84,7 @@ const pl: typeof en = {
     about: {
       main_waiting: 'Subagent lub workflow działał dłużej, niż trwa pamięć podręczna, więc czekająca na niego rozmowa została zapisana do pamięci od nowa.',
       agent: 'Agent czekał dłużej niż jego 5-minutowa pamięć podręczna, na przykład na długie polecenie, i zapisał swój kontekst od nowa.',
-      main_idle: 'Wróciłeś po przerwie dłuższej, niż trwa pamięć podręczna. To normalne i kosztuje niewiele w porównaniu z przerwą.',
+      main_idle: 'Wróciłeś po przerwie dłuższej, niż trwa pamięć podręczna. Podtrzymanie bezczynnej sesji obejmuje przerwy do 7 godzin, gdy pamięć żyje godzinę.',
     },
   },
   recent: {

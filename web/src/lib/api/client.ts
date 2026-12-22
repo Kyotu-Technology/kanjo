@@ -25,6 +25,8 @@ import type {
   Query,
   SearchResult,
   SessionDetail,
+  SessionKeepWarm,
+  SessionKeepWarmRequest,
   SessionList,
   Settings,
   SystemInfo,
@@ -126,6 +128,8 @@ export class ApiClient {
   sessions = (q: QueryParams = {}) => this.request<SessionList>('GET', 'sessions', { query: q });
   session = (id: string) => this.request<SessionDetail>('GET', `sessions/${encodeURIComponent(id)}`);
   transcript = (id: string) => this.request<Transcript>('GET', `sessions/${encodeURIComponent(id)}/transcript`);
+  sessionKeepWarm = (id: string) => this.request<SessionKeepWarm>('GET', `sessions/${encodeURIComponent(id)}/keep-warm`);
+  setSessionKeepWarm = (id: string, r: SessionKeepWarmRequest) => this.request<SessionKeepWarm>('PUT', `sessions/${encodeURIComponent(id)}/keep-warm`, { body: r });
   turns = (q: QueryParams = {}) => this.request<Turn[]>('GET', 'turns', { query: q });
   projects = () => this.request<Project[]>('GET', 'projects');
   patchProject = (id: number, patch: ProjectPatch) => this.request<Project>('PATCH', `projects/${id}`, { body: patch });

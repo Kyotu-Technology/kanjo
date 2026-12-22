@@ -15,15 +15,15 @@ export default {
       one: 'In the last {days} days the prompt cache expired once and about {tokens} tokens were written again.',
       other: 'In the last {days} days the prompt cache expired {count} times and about {tokens} tokens were written again.',
     }),
-    idle_only: 'Keepalive would not have prevented any of them: each came after a pause with nothing running in the background, so there was nothing to wait for.',
+    idle_only: 'Keepalive would not have prevented any of them: each came after more than 7 idle hours, or in a session whose cache lives only 5 minutes.',
     preventable: plural({ one: 'One of them could have been avoided with keepalive.', other: '{count} of them could have been avoided with keepalive.' }),
     switch_on: plural({
       one: 'One of them could have been avoided: keepalive for {parts} is off.',
       other: '{count} of them could have been avoided: keepalive for {parts} is off.',
     }),
     already_on: plural({
-      one: 'One of them is of the kind keepalive prevents, and keepalive is already on; it may come from before you switched it on.',
-      other: '{count} of them are of the kind keepalive prevents, and keepalive is already on; they may come from before you switched it on.',
+      one: 'One of them is of the kind keepalive prevents, and keepalive is already on; it may come from before you switched it on, or from a break or session your settings do not cover.',
+      other: '{count} of them are of the kind keepalive prevents, and keepalive is already on; they may come from before you switched it on, or from breaks or sessions your settings do not cover.',
     }),
     action: 'Switch on keepalive',
     and: '{a} and {b}',
@@ -31,6 +31,7 @@ export default {
   part: {
     session: 'the main session',
     agents: 'workflow agents',
+    keep_warm: 'idle sessions',
   },
   tiles: {
     title: 'Cache reuse',
@@ -54,7 +55,8 @@ export default {
     tokens: 'Written again',
     cost: 'Extra cost',
     prevented_by: 'Prevented by',
-    nothing: 'Nothing; the session was idle',
+    nothing: 'Nothing',
+    preventable: '{n} of {count} could have been avoided',
     keepalive_part: 'Keepalive for {part}',
     kind: {
       main_waiting: 'Main session waiting on background work',
@@ -64,7 +66,7 @@ export default {
     about: {
       main_waiting: 'A subagent or workflow ran longer than the cache lasts, so the conversation that waited for it was written to the cache again.',
       agent: 'An agent waited longer than its 5-minute cache, for example on a long command, and wrote its context again.',
-      main_idle: 'You came back after a break longer than the cache lasts. That is expected and costs little next to the break.',
+      main_idle: 'You came back after a break longer than the cache lasts. Keep warm covers breaks of up to 7 hours when the cache lives an hour.',
     },
   },
   recent: {

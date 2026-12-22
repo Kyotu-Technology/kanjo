@@ -8,8 +8,9 @@
     hideLabel?: boolean;
     onchange?: (v: V) => void;
     size?: 'sm' | 'md';
+    disabled?: boolean;
   }
-  let { label, value = $bindable(), options, hideLabel = false, onchange, size = 'md' }: Props = $props();
+  let { label, value = $bindable(), options, hideLabel = false, onchange, size = 'md', disabled = false }: Props = $props();
   const uid = $props.id();
   const id = `sel-${uid}`;
 </script>
@@ -19,6 +20,7 @@
   <span class="wrap">
     <select
       {id}
+      {disabled}
       value={String(value)}
       onchange={(e) => {
         const raw = (e.currentTarget as HTMLSelectElement).value;

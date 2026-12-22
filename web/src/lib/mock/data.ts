@@ -55,6 +55,8 @@ export interface MockSession {
   started: number;
   last: number;
   ctxPct: number;
+  /** Its main conversation is cached for an hour instead of 5 minutes. */
+  oneHour?: boolean;
 }
 
 export interface Dataset {
@@ -69,6 +71,8 @@ export interface Dataset {
   settings: Settings;
   ingest: IngestStatus;
   hooks: HookStatus;
+  /** Keep-warm hours chosen for single sessions. */
+  keepWarm: Map<string, number>;
   alerts: Alert[];
   budgets: (BudgetInput & { id: number })[];
   audit: AuditEntry[];
@@ -216,6 +220,9 @@ interface SessionPlan {
   ongoing: boolean;
   title?: string;
   branch?: string;
+  oneHour?: boolean;
+  /** Idle minutes after the third step. */
+  pause?: number;
 }
 
 function generate(now: number, rand: () => number, withUnpriced: boolean): { sessions: MockSession[]; records: MockRecord[] } {
@@ -243,7 +250,9 @@ function generate(now: number, rand: () => number, withUnpriced: boolean): { ses
     }
   }
   plans.push({ start: now - 97 * 60_000, minutes: 97, project: 1, opusShare: 0.9, ongoing: true, title: 'Fix invoice rounding on refunds', branch: 'fix/rounding' });
-  plans.push({ start: now - 38 * 60_000, minutes: 38, project: 2, opusShare: 0.3, ongoing: true, title: 'Add CSV export to reports', branch: 'feature/csv-export' });
+  plans.push({ start: now - 38 * 60_000, minutes: 38, project: 2, opusShare: 0.3, ongoing: true, title: 'Add CSV export to reports', branch: 'feature/csv-export', oneHour: true });
+  // Idle for half an hour and still kept warm; its earlier break outlived the cache.
+  plans.push({ start: now - 5 * HOUR, minutes: 265, project: 5, opusShare: 0.85, ongoing: false, title: 'Draft API reference pages', branch: 'main', oneHour: true, pause: 150 });
 
   let seq = 0;
   for (const plan of plans) {
@@ -258,6 +267,7 @@ function generate(now: number, rand: () => number, withUnpriced: boolean): { ses
       started: plan.start,
       last: plan.start,
       ctxPct: 0,
+      oneHour: plan.oneHour,
     };
     let ts = plan.start;
     let step = 0;
@@ -273,6 +283,10 @@ function generate(now: number, rand: () => number, withUnpriced: boolean): { ses
         cache_write_5m: Math.round(req * range(rand, 1500, 9000)),
         cache_write_1h: step === 0 ? Math.round(range(rand, 8000, 20000)) : 0,
       };
+      if (plan.oneHour) {
+        tokens.cache_write_1h += tokens.cache_write_5m;
+        tokens.cache_write_5m = 0;
+      }
       records.push({
         id: `msg-${records.length.toString(36)}`,
         ts,
@@ -287,7 +301,7 @@ function generate(now: number, rand: () => number, withUnpriced: boolean): { ses
         skill: pick(rand, SKILLS),
         mcp: pick(rand, MCPS),
       });
-      if (rand() < 0.3) {
+      if (rand() < 0.3 && !(plan.pause && step === 2)) {
         const sub: Tokens = {
           input: Math.round(range(rand, 3000, 12000)),
           output: Math.round(range(rand, 1500, 6000)),
@@ -333,6 +347,7 @@ function generate(now: number, rand: () => number, withUnpriced: boolean): { ses
       s.ctxPct = Math.min(97, (ctx / 200_000) * 100);
       step++;
       ts += Math.round(range(rand, 4, 11) * 60_000);
+      if (step === 3) ts += (plan.pause ?? 0) * 60_000;
     }
     if (plan.ongoing) {
       s.last = now - Math.round(range(rand, 20, 70)) * 1000;
@@ -354,10 +369,11 @@ function expireSome(records: MockRecord[]): void {
     const t = r.tokens;
     const ttl = (th?.oneHour ?? r.agent === null) ? HOUR : 5 * 60_000;
     const roll = unit(r.id);
-    if (th && r.ts - th.ts > ttl && th.cached >= 4000 && roll < (r.agent === null ? 0.06 : 0.2)) {
+    if (th && r.ts - th.ts > ttl && th.cached >= 4000 && (ttl === HOUR || roll < (r.agent === null ? 0.06 : 0.2))) {
       t.cache_read = Math.round(th.cached * 0.04);
-      t.cache_write_5m = Math.round(th.cached * (0.6 + roll * 1.5));
-      t.cache_write_1h = 0;
+      const written = Math.round(th.cached * (0.6 + roll * 1.5));
+      t.cache_write_5m = ttl === HOUR ? 0 : written;
+      t.cache_write_1h = ttl === HOUR ? written : 0;
       r.cost = costOf(r.model, t);
     }
     const oneHour = t.cache_write_1h > 0 ? true : t.cache_write_5m > 0 ? false : (th?.oneHour ?? null);
@@ -449,6 +465,8 @@ export function createDataset(opts: DatasetOptions = {}): Dataset {
     service_installed: connected,
     keepalive_installed: connected,
     keepalive_agents_installed: connected,
+    keep_warm_installed: connected,
+    keep_warm_hours: 4,
     cache_guard_installed: false,
   };
 
@@ -464,6 +482,7 @@ export function createDataset(opts: DatasetOptions = {}): Dataset {
     settings,
     ingest,
     hooks,
+    keepWarm: new Map(),
     alerts: [],
     budgets: scenario === 'empty' ? [] : [
       { id: 1, name: 'Monthly spend', scope: 'global', scope_value: null, period: 'month', amount_usd: 900, warn_pct: 80, enabled: true },
@@ -564,8 +583,8 @@ export function appendLiveRecord(ds: Dataset, rand: () => number = Math.random):
     input: req * 2200,
     output: req * 1800,
     cache_read: req * Math.round(110_000 + rand() * 40_000),
-    cache_write_5m: req * 4200,
-    cache_write_1h: 0,
+    cache_write_5m: s.oneHour ? 0 : req * 4200,
+    cache_write_1h: s.oneHour ? req * 4200 : 0,
   };
   const r: MockRecord = {
     id: `msg-live-${ds.nextId++}`,

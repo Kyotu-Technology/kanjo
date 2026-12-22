@@ -62,7 +62,10 @@ describe('mock limits, insights, alerts and budgets', () => {
       const api = client({ clock: () => now });
       const r = await api.cacheReport();
       expect(r.expiries.map((g) => g.kind)).toEqual(['main_waiting', 'agent', 'main_idle']);
-      expect(r.expiries.map((g) => g.prevented_by)).toEqual(['session', 'agents', null]);
+      expect(r.expiries.map((g) => g.prevented_by)).toEqual(['session', 'agents', 'keep_warm']);
+      expect(r.expiries.slice(0, 2).every((g) => g.preventable === g.count)).toBe(true);
+      expect(r.expiries[2].preventable).toBeGreaterThan(0);
+      expect(r.expiries[2].preventable).toBeLessThan(r.expiries[2].count);
       expect(r.expiries.every((g) => g.count > 0 && g.sessions > 0 && g.cost_usd_estimate! > 0)).toBe(true);
       expect(r.hit_ratio).toBeCloseTo((await api.insights()).cache.hit_ratio!, 6);
       expect(r.daily.reduce((a, d) => a + d.expiries, 0)).toBe(r.expiries.reduce((a, g) => a + g.count, 0));
@@ -102,6 +105,10 @@ describe('mock limits, insights, alerts and budgets', () => {
       ['agent', 6 * MIN, 5 * MIN, 11_000, 'Explore'],
     ]);
     expect(r.expiries[0].cost_usd_estimate).toBeCloseTo((31_000 * (10 - 0.5)) / 1e6, 9);
+    expect(r.expiries.map((g) => g.preventable)).toEqual([1, 1, 1]);
+    ds.records.push(rec(s + 200 * MIN + 8 * HOUR, null, tk(0, 0, 33_000)));
+    expect(cacheReport(ds).expiries[2]).toMatchObject({ count: 2, preventable: 1 });
+    ds.records.pop();
     ds.records[4] = rec(s + 70 * MIN, null, tk(25_000, 0, 31_000));
     ds.records[6] = { ...rec(s + 200 * MIN, null, tk(0, 0, 32_000)), model: 'claude-nova-preview' };
     const after = cacheReport(ds);
