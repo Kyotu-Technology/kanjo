@@ -10,7 +10,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{middleware, Json, Router};
 use kanjo_core::api::*;
+use kanjo_core::cache_state::{self, valid_session_id};
 use kanjo_core::config::Config;
+use kanjo_core::keep_warm;
 use kanjo_core::settings::Settings;
 use kanjo_setup::service::ServiceState;
 use rusqlite::OptionalExtension;
@@ -38,6 +40,7 @@ pub fn router(state: AppState) -> Router {
         .route("/sessions", get(sessions))
         .route("/sessions/{id}", get(session))
         .route("/sessions/{id}/transcript", get(transcript))
+        .route("/sessions/{id}/keep-warm", get(session_keep_warm).put(set_session_keep_warm))
         .route("/turns", get(turns))
         .route("/projects", get(projects))
         .route("/projects/{id}", patch(patch_project))
@@ -195,6 +198,56 @@ async fn transcript(
     .map(Json)
 }
 
+/// Refuses an id that names neither a stored session nor one with cache state,
+/// so no request creates a file for an invented id.
+fn known_session(i: &Inner, id: &str) -> Result<(), ApiErr> {
+    let known = valid_session_id(id)
+        && ((!i.demo && cache_state::read(&i.paths.cache_state_dir(), id).is_some())
+            || i.store.read(|c| Ok(c.query_row("SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1)", [id], |r| r.get(0))?))?);
+    known.then_some(()).ok_or_else(|| ApiErr::not_found("no such session"))
+}
+
+async fn session_keep_warm(State(s): State<AppState>, ApiPath(id): ApiPath<String>) -> ApiResult<SessionKeepWarm> {
+    s.db(move |i, ctx| {
+        known_session(i, &id)?;
+        if i.demo {
+            return Ok(SessionKeepWarm {
+                state: KeepWarmState::Disabled,
+                default_hours: keep_warm::DEFAULT_HOURS,
+                chosen_hours: None,
+                until: None,
+                cache_expires_at: None,
+            });
+        }
+        Ok(keep_warm::status(&i.paths, &i.config().keepalive, &id, ctx.now))
+    })
+    .await
+    .map(Json)
+}
+
+async fn set_session_keep_warm(
+    State(s): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+    caller: Caller,
+    ApiJson(req): ApiJson<SessionKeepWarmRequest>,
+) -> ApiResult<SessionKeepWarm> {
+    if s.is_demo() {
+        return Err(ApiErr::disabled("keep warm is disabled in demo mode"));
+    }
+    s.db(move |i, ctx| {
+        known_session(i, &id)?;
+        let config = i.config().keepalive;
+        if !config.keep_warm {
+            return Err(ApiErr::invalid("keep warm is off; turn it on in Settings"));
+        }
+        keep_warm::choose_hours(&i.paths, &id, req.hours)?;
+        audit(i, &caller, "keep_warm.set", &format!("session:{id}"), json!({ "hours": req.hours }))?;
+        Ok(keep_warm::status(&i.paths, &config, &id, ctx.now))
+    })
+    .await
+    .map(Json)
+}
+
 async fn patch_project(State(s): State<AppState>, ApiPath(id): ApiPath<i64>, ApiJson(p): ApiJson<ProjectPatch>) -> ApiResult<Project> {
     s.db(move |i, ctx| Ok(kanjo_analytics::update_project(&i.store, &ctx, id, &p)?)).await.map(Json)
 }
@@ -333,7 +386,7 @@ fn hook_status(i: &Inner, ctx: &kanjo_core::Ctx) -> Result<HookStatus, ApiErr> {
             keepalive_installed: false,
             keepalive_agents_installed: false,
             keep_warm_installed: false,
-            keep_warm_hours: kanjo_core::keep_warm::DEFAULT_HOURS,
+            keep_warm_hours: keep_warm::DEFAULT_HOURS,
             cache_guard_installed: false,
         }
     } else {

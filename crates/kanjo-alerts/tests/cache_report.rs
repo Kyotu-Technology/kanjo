@@ -58,7 +58,8 @@ fn each_kind_is_told_apart() {
     let r = report(&t);
     assert_eq!(counts(&r), vec![(ExpiryKind::MainWaiting, 1), (ExpiryKind::Agent, 1), (ExpiryKind::MainIdle, 1)]);
     let prevented: Vec<Option<&str>> = r.expiries.iter().map(|g| g.prevented_by.as_deref()).collect();
-    assert_eq!(prevented, vec![Some("session"), Some("agents"), None]);
+    assert_eq!(prevented, vec![Some("session"), Some("agents"), Some("keep_warm")]);
+    assert_eq!(r.expiries.iter().map(|g| g.preventable).collect::<Vec<_>>(), vec![1, 1, 1]);
     let recent: Vec<(ExpiryKind, i64, i64, i64, Option<&str>)> =
         r.recent_expiries.iter().map(|e| (e.kind, e.gap_ms, e.ttl_ms, e.rewritten_tokens, e.agent_type.as_deref())).collect();
     assert_eq!(
@@ -96,6 +97,22 @@ fn ttl_class_follows_the_latest_cache_write() {
     let r = report(&t);
     only(&r, ExpiryKind::MainIdle, 1);
     assert_eq!((r.recent_expiries[0].ts, r.recent_expiries[0].ttl_ms), (s + 10 * MIN, 5 * MIN), "a 1-hour write lifts the TTL");
+}
+
+#[test]
+fn keep_warm_prevents_idle_expiries_of_a_one_hour_cache_within_its_longest_hold() {
+    let t = store();
+    let p = t.project("shop");
+    let s = NOW - DAY_MS;
+    for (session, gap, w5, w1h) in
+        [("at-limit", 7 * HOUR, 0, 30_000), ("too-long", 7 * HOUR + 1, 0, 30_000), ("five-minutes", 10 * MIN, 30_000, 0)]
+    {
+        t.insert(&req(p, session, s, 0, w5, w1h));
+        t.insert(&req(p, session, s + gap, 0, w5, w1h));
+    }
+    let r = report(&t);
+    only(&r, ExpiryKind::MainIdle, 3);
+    assert_eq!((r.expiries[2].preventable, r.expiries[2].prevented_by.as_deref()), (1, Some("keep_warm")));
 }
 
 #[test]
