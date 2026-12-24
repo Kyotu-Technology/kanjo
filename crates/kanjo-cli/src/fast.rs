@@ -80,7 +80,7 @@ pub fn statusline(home: Option<PathBuf>, claude_dir: Option<PathBuf>, no_color: 
         let cold = || {
             r.cache.as_ref().filter(|c| c.warm == Some(false))?;
             let old = cache_state::read(&dir, &r.session_id).filter(|s| s.expires_at > now)?;
-            Some(CacheState { expires_at: now, ..old })
+            Some(CacheState { expires_at: now, cold_at: Some(now), ..old })
         };
         if let Some(state) = CacheState::from_record(r).or_else(cold) {
             let _ = cache_state::write(&dir, &r.session_id, &state, now);
@@ -225,11 +225,16 @@ fn waits_on_agents(input: &KeepaliveInput) -> bool {
     tasks.into_iter().flatten().filter_map(|t| t.get("type")?.as_str()).any(|k| k.contains("subagent") || k.contains("workflow"))
 }
 
-/// False for `claude -p` and SDK runs, where Claude Code sets 0, unless someone
-/// is connected through Remote Control.
+/// False for `claude -p` and SDK runs, where Claude Code sets 0.
 fn attended() -> bool {
     std::env::var("CLAUDE_CODE_SESSION_ATTENDED").map_or(true, |v| v.trim() != "0")
-        || std::env::var("CLAUDE_CODE_BRIDGE_SESSION_ID").is_ok_and(|v| !v.trim().is_empty())
+}
+
+/// Whether Remote Control is connected to this session. A `claude -p` started from such
+/// a session may inherit the variable, so the transcript has to say it as well.
+fn remote_controlled(transcript: Option<&Path>) -> bool {
+    std::env::var("CLAUDE_CODE_BRIDGE_SESSION_ID").is_ok_and(|v| !v.trim().is_empty())
+        && transcript.is_some_and(kanjo_ingest::has_remote_control)
 }
 
 /// Notes the cache of a session from its transcript when that changed since `seen`: without a
@@ -305,7 +310,10 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
         return ExitCode::SUCCESS;
     }
     prune_markers(&dir);
-    let (agents, attended) = (waits_on_agents(&k), attended());
+    let transcript = text(&k.transcript_path)
+        .map(PathBuf::from)
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "jsonl") && p.file_stem().is_some_and(|s| s == session_id.as_str()));
+    let (agents, attended) = (waits_on_agents(&k), attended() || remote_controlled(transcript.as_deref()));
     // With a config that cannot be read nothing is known to be on, and nothing is woken.
     let config = || Config::load(&paths).map_or(KeepaliveConfig { session: false, ..Default::default() }, |c| c.keepalive);
     let on = config();
@@ -326,9 +334,6 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
     let delay = keepalive_delay();
     let poll = if delay < 60_000 { 1000 } else { 15_000 };
     let start = SystemTime::now();
-    let transcript = text(&k.transcript_path)
-        .map(PathBuf::from)
-        .filter(|p| p.extension().is_some_and(|x| x == "jsonl") && p.file_stem().is_some_and(|s| s == session_id.as_str()));
     let mut seen = None;
     let background = loop {
         let held = std::fs::read_to_string(&marker).unwrap_or_default();

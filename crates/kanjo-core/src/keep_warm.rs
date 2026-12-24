@@ -230,7 +230,7 @@ mod tests {
     const NOW: i64 = 1_795_645_900_000;
 
     fn cache(expires_at: i64, ttl: &str) -> CacheState {
-        CacheState { expires_at, recache_tokens_if_cold: Some(80_000), ttl: Some(ttl.into()), model_id: None }
+        CacheState { expires_at, recache_tokens_if_cold: Some(80_000), ttl: Some(ttl.into()), model_id: None, cold_at: None }
     }
 
     fn on(hours: u8) -> KeepaliveConfig {

@@ -2,73 +2,121 @@
 //! without a status line: the Remote Control server, the desktop app, editors.
 //! Reads times, token counts and the model, never conversation text.
 
-use crate::record::{kind_of, parse_ts, process_line, Chunk, FileCtx, Kind, QueryRefs, Stamp};
+use crate::record::{kind_of, parse_ts, Kind, Stamp, Str};
 use kanjo_core::cache_state::CacheState;
 use kanjo_core::time::{HOUR_MS, MINUTE_MS};
 use kanjo_core::Result;
+use serde::Deserialize;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// How much of the end of the file is read.
 const TAIL_BYTES: u64 = 4 * 1024 * 1024;
 
-/// The cache after the last request of the main conversation, or `None` when
-/// that request did not use the cache or nothing says how long the cache lives.
-/// The lifetime counts from the start of the request, as in the status line.
-/// The tokens of a cold resend stay unknown.
-pub fn cache_from_transcript(path: &Path) -> Result<Option<CacheState>> {
+#[derive(Deserialize)]
+struct Reply<'a> {
+    #[serde(rename = "isSidechain", default)]
+    side: Option<bool>,
+    #[serde(borrow)]
+    message: ReplyMessage<'a>,
+}
+
+#[derive(Deserialize)]
+struct ReplyMessage<'a> {
+    #[serde(borrow)]
+    id: Str<'a>,
+    #[serde(borrow)]
+    model: Str<'a>,
+    usage: Usage,
+}
+
+#[derive(Deserialize)]
+struct Usage {
+    cache_read_input_tokens: Option<i64>,
+    cache_creation_input_tokens: Option<i64>,
+    cache_creation: Option<Written>,
+}
+
+#[derive(Deserialize)]
+struct Written {
+    ephemeral_5m_input_tokens: Option<i64>,
+    ephemeral_1h_input_tokens: Option<i64>,
+}
+
+struct Request {
+    id: String,
+    model: String,
+    started: Option<i64>,
+    cached: bool,
+}
+
+fn tail(path: &Path) -> Result<Vec<u8>> {
     let mut file = std::fs::File::open(path)?;
     let size = file.metadata()?.len();
     file.seek(SeekFrom::Start(size.saturating_sub(TAIL_BYTES)))?;
     let mut bytes = Vec::new();
     file.take(TAIL_BYTES).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
 
-    let mut refs = QueryRefs::default();
-    let mut ctx = FileCtx {
-        subagent: false,
-        session_id: String::new(),
-        agent_id: None,
-        agent_type: None,
-        titles: false,
-        refs: &mut refs,
-        offset: 0,
-        last_ts: 0,
-    };
-    let mut out = Chunk::default();
-    let mut started = Vec::new();
-    let mut asked = None;
-    for line in bytes.split(|b| *b == b'\n') {
+/// The cache after the last request of the main conversation: cold when that
+/// request did not use it, `None` when the end of the file does not show when the
+/// request started or how long the cache lives. The lifetime counts from the start
+/// of the request, as in the status line. The tokens of a cold resend stay unknown.
+pub fn cache_from_transcript(path: &Path) -> Result<Option<CacheState>> {
+    let (mut asked, mut last, mut ttl) = (None, None::<Request>, None);
+    for line in tail(path)?.split(|b| *b == b'\n') {
         match kind_of(line) {
             Kind::Known("user" | "attachment") => {
                 let stamp = serde_json::from_slice::<Stamp>(line).ok();
                 asked = stamp.and_then(|s| s.timestamp.get().and_then(parse_ts)).or(asked);
             }
             Kind::Known("assistant") => {
-                process_line(line, &mut ctx, &mut out);
-                // Later records of the same response add no row.
-                if let Some(row) = out.rows.get(started.len()) {
-                    started.push(asked.map_or(row.ts, |a: i64| a.min(row.ts)));
+                let Ok(Reply { side, message: m }) = serde_json::from_slice::<Reply>(line) else { continue };
+                let (Some(id), Some(model)) = (m.id.get(), m.model.get().filter(|m| *m != "<synthetic>")) else { continue };
+                if side == Some(true) {
+                    continue;
                 }
+                // A response is several records with one id; the request started before the first.
+                if last.as_ref().is_none_or(|l| l.id != id) {
+                    last = Some(Request { id: id.into(), model: model.into(), started: asked, cached: false });
+                }
+                let written = m.usage.cache_creation_input_tokens.unwrap_or(0);
+                let (w5m, w1h) = m
+                    .usage
+                    .cache_creation
+                    .map_or((0, 0), |c| (c.ephemeral_5m_input_tokens.unwrap_or(0), c.ephemeral_1h_input_tokens.unwrap_or(0)));
+                if let Some(l) = last.as_mut() {
+                    l.cached |= m.usage.cache_read_input_tokens.unwrap_or(0) + written + w5m + w1h > 0;
+                }
+                ttl = match (w5m, w1h) {
+                    (0, 0) if written > 0 => None,
+                    (0, 0) => ttl,
+                    (0, _) => Some(("1h", HOUR_MS)),
+                    _ => Some(("5m", 5 * MINUTE_MS)),
+                };
             }
             _ => {}
         }
     }
-    let mut requests = out.rows.iter().zip(started).filter(|(r, _)| !r.is_sidechain).rev().peekable();
-    let Some((last, start)) = requests.peek().map(|(r, s)| (*r, *s)) else { return Ok(None) };
-    if last.tokens.cache_read + last.tokens.cache_write_5m + last.tokens.cache_write_1h == 0 {
-        return Ok(None);
-    }
-    let ttl = requests.find_map(|(r, _)| match (r.tokens.cache_write_5m, r.tokens.cache_write_1h) {
-        (0, 0) => None,
-        (0, _) => Some(("1h", HOUR_MS)),
-        _ => Some(("5m", 5 * MINUTE_MS)),
-    });
-    Ok(ttl.map(|(name, ms)| CacheState {
-        expires_at: start.saturating_add(ms),
+    let Some(Request { model, started: Some(started), cached, .. }) = last else { return Ok(None) };
+    let state = |expires_at, ttl: Option<&str>, cold_at| CacheState {
+        expires_at,
         recache_tokens_if_cold: None,
-        ttl: Some(name.into()),
-        model_id: Some(last.model.clone()),
-    }))
+        ttl: ttl.map(str::to_string),
+        model_id: Some(model),
+        cold_at,
+    };
+    Ok(match ttl {
+        _ if !cached => Some(state(started, None, Some(started))),
+        Some((name, ms)) => Some(state(started.saturating_add(ms), Some(name), None)),
+        None => None,
+    })
+}
+
+/// Whether the transcript belongs to a session that has been connected to Remote Control.
+pub fn has_remote_control(path: &Path) -> bool {
+    tail(path).is_ok_and(|b| b.split(|b| *b == b'\n').any(|line| matches!(kind_of(line), Kind::Known("bridge-session"))))
 }
 
 #[cfg(test)]
@@ -104,7 +152,13 @@ mod tests {
     }
 
     fn state(expires_at: i64, ttl: &str) -> Option<CacheState> {
-        Some(CacheState { expires_at, recache_tokens_if_cold: None, ttl: Some(ttl.into()), model_id: Some("claude-test-1".into()) })
+        Some(CacheState {
+            expires_at,
+            recache_tokens_if_cold: None,
+            ttl: Some(ttl.into()),
+            model_id: Some("claude-test-1".into()),
+            cold_at: None,
+        })
     }
 
     #[test]
@@ -117,7 +171,7 @@ mod tests {
             reply(90_000, "m2", 900, 0, 50, false),
         ];
         assert_eq!(cache(&lines), state(T0 + 10_000 + HOUR_MS, "1h"));
-        assert_eq!(cache(&lines[3..]), state(T0 + 12_000 + HOUR_MS, "1h"), "without the prompt, the first record of the reply");
+        assert_eq!(cache(&lines[3..]), None, "the start of the request is not guessed from its reply");
     }
 
     #[test]
@@ -128,7 +182,11 @@ mod tests {
         lines.extend([user(4_000), reply(5_000, "m3", 0, 900, 0, false)]);
         assert_eq!(cache(&lines), state(T0 + 4_000 + 5 * MINUTE_MS, "5m"));
         lines.extend([user(6_000), reply(7_000, "m4", 0, 0, 0, false)]);
-        assert_eq!(cache(&lines), None, "the last request did not use the cache");
+        let cold = cache(&lines).unwrap();
+        assert_eq!((cold.expires_at, cold.cold_at), (T0 + 6_000, Some(T0 + 6_000)), "the last request did not use the cache");
+        let unsplit = reply(9_000, "m5", 0, 0, 900, false).replace("cache_creation\"", "other\"");
+        lines.extend([user(8_000), unsplit]);
+        assert_eq!(cache(&lines), None, "a write without a lifetime");
     }
 
     #[test]
@@ -144,5 +202,11 @@ mod tests {
         assert_eq!(cache(&lines), state(T0 + HOUR_MS, "1h"));
         assert_eq!(cache(&[user(0)]), None);
         assert!(cache_from_transcript(Path::new("/missing/s1.jsonl")).is_err());
+    }
+
+    #[test]
+    fn a_prompt_longer_than_the_part_read_leaves_the_state_unknown() {
+        let long = user(0).replace("\"x\"", &format!("\"{}\"", "x".repeat(TAIL_BYTES as usize)));
+        assert_eq!(cache(&[long, reply(1_200_000, "m1", 0, 0, 900, false)]), None);
     }
 }

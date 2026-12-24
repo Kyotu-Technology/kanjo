@@ -28,6 +28,9 @@ pub struct CacheState {
     /// `"1h"` or `"5m"` as Claude Code reports it.
     pub ttl: Option<String>,
     pub model_id: Option<String>,
+    /// When the cache was found cold before its time; `expires_at` is the same moment then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cold_at: Option<i64>,
 }
 
 impl CacheState {
@@ -39,15 +42,20 @@ impl CacheState {
             recache_tokens_if_cold: cache.recache_tokens_if_cold,
             ttl: cache.ttl.clone(),
             model_id: record.model_id.clone(),
+            cold_at: None,
         })
     }
 
-    /// Whether this state is of a later request than `other`. Requests are compared
-    /// and not expiry times: a cache of 5 minutes can replace one of an hour.
+    /// Whether this state is of a later request than `other`, or of one after `other` was
+    /// found cold. Requests are compared and not expiry times: a cache of 5 minutes can
+    /// replace one of an hour.
     pub fn newer_than(&self, other: &CacheState) -> bool {
         /// The status line gives whole seconds, so two readings of one request differ a little.
         const SAME_REQUEST_MS: i64 = 5_000;
-        let asked = |s: &CacheState| s.expires_at.saturating_sub(if s.ttl.as_deref() == Some("5m") { 5 * MINUTE_MS } else { HOUR_MS });
+        let asked = |s: &CacheState| {
+            let ttl = if s.ttl.as_deref() == Some("5m") { 5 * MINUTE_MS } else { HOUR_MS };
+            s.cold_at.unwrap_or(s.expires_at.saturating_sub(ttl))
+        };
         asked(self) > asked(other).saturating_add(SAME_REQUEST_MS)
     }
 }
@@ -124,7 +132,13 @@ mod tests {
     use crate::statusline::CacheRecord;
 
     fn state(expires_at: i64) -> CacheState {
-        CacheState { expires_at, recache_tokens_if_cold: Some(80_000), ttl: Some("1h".into()), model_id: Some("claude-test-1".into()) }
+        CacheState {
+            expires_at,
+            recache_tokens_if_cold: Some(80_000),
+            ttl: Some("1h".into()),
+            model_id: Some("claude-test-1".into()),
+            cold_at: None,
+        }
     }
 
     #[test]
@@ -148,6 +162,10 @@ mod tests {
         assert!(state(HOUR_MS + 6_000).newer_than(&hour));
         assert!(short(35 * MINUTE_MS).newer_than(&hour));
         assert!(!hour.newer_than(&short(35 * MINUTE_MS)));
+        let cold = CacheState { cold_at: Some(10 * MINUTE_MS), ..state(10 * MINUTE_MS) };
+        assert!(!hour.newer_than(&cold), "found cold after the request");
+        assert!(state(HOUR_MS + 11 * MINUTE_MS).newer_than(&cold));
+        assert!(cold.newer_than(&hour));
     }
 
     #[test]
@@ -205,7 +223,13 @@ mod tests {
         let s = CacheState::from_record(&r).unwrap();
         assert_eq!(
             s,
-            CacheState { expires_at: 42, recache_tokens_if_cold: None, ttl: Some("5m".into()), model_id: Some("claude-test-1".into()) }
+            CacheState {
+                expires_at: 42,
+                recache_tokens_if_cold: None,
+                ttl: Some("5m".into()),
+                model_id: Some("claude-test-1".into()),
+                cold_at: None
+            }
         );
         assert!(serde_json::to_string(&s).unwrap().contains("\"recache_tokens_if_cold\":null"));
     }
