@@ -20,7 +20,7 @@ kanjo-core = { version = "0.4.0", path = "../kanjo-core" }
 kanjo-ingest = { version = "0.4.0", path = "../kanjo-ingest" }
 kanjo-ops = { version = "0.4.0", path = "../kanjo-ops" }
 kanjo-setup = { version = "0.4.0", path = "../kanjo-setup" }
-rusqlite = { version = "0.43.0", default-features = false }
+rusqlite = { version = "0.44.0", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
