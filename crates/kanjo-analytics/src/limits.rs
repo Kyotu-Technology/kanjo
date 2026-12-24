@@ -57,7 +57,7 @@ fn window(src: &Src, ctx: &Ctx, kind: LimitKind) -> Result<Option<LimitWindow>> 
         exhausts_at: f.exhausts_at,
         will_exhaust: f.will_exhaust,
         usd_in_window,
-        usd_per_pct: (last.used_pct >= 1.0).then(|| usd_in_window / last.used_pct),
+        usd_per_pct: (last.used_pct >= 1.0).then_some(usd_in_window / last.used_pct),
         daily_budget_pct,
         confidence: Confidence::Official,
     }))
@@ -172,7 +172,7 @@ fn weekly(src: &Src, ctx: &Ctx) -> Result<Vec<UsdPerPctPoint>> {
         .map(|(resets_at, pct)| {
             let week_start = resets_at - SEVEN_DAYS_MS;
             let usd = src.total(week_start, resets_at.min(ctx.now + 1), &Filter::default())?.cost_usd;
-            Ok(UsdPerPctPoint { week_start, usd, pct, usd_per_pct: (pct >= 1.0).then(|| usd / pct) })
+            Ok(UsdPerPctPoint { week_start, usd, pct, usd_per_pct: (pct >= 1.0).then_some(usd / pct) })
         })
         .collect()
 }

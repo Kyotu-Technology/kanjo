@@ -983,7 +983,7 @@ impl Gen<'_> {
         for s in self.sessions.iter().filter(|s| s.last >= now - 3 * DAY_MS) {
             let c = &s.cache;
             let denom = c.read + c.write + c.input;
-            let hit = (denom > 0).then(|| c.read as f64 / denom as f64);
+            let hit = (denom > 0).then_some(c.read as f64 / denom as f64);
             let duration = s.last - s.start + 30 * SECOND;
             let added = s.turns * rng.range(2, 9);
             let removed = added * rng.range(20, 50) / 100;

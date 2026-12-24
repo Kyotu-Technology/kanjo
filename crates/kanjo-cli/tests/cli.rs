@@ -68,6 +68,7 @@ impl Env {
             .env_remove("LC_MESSAGES")
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
+            .env_remove("CLAUDE_CODE_BRIDGE_SESSION_ID")
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_DISPLAY")
@@ -1158,6 +1159,67 @@ fn keep_warm_never_wakes_what_it_should_not() {
     assert!(wake_lines(&env).is_empty());
 }
 
+/// The end of a transcript whose last request started `ago` seconds before now.
+fn transcript(env: &Env, session: &str, ago: i64, ttl: &str) -> PathBuf {
+    let at = |ms: i64| jiff::Timestamp::from_millisecond(now_ms() - ago * 1000 + ms).unwrap().to_string();
+    let write = format!("ephemeral_{ttl}_input_tokens");
+    let lines = [
+        serde_json::json!({"type": "user", "timestamp": at(0), "message": {"role": "user", "content": "secret text"}}),
+        serde_json::json!({"type": "assistant", "timestamp": at(500), "message": {"id": "m1", "model": "claude-opus-5-5",
+            "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 90_000,
+                "cache_creation": {write: 90_000}}}}),
+    ];
+    let path = env.home.join(format!("{session}.jsonl"));
+    std::fs::write(&path, lines.map(|l| l.to_string() + "\n").concat()).unwrap();
+    path
+}
+
+#[test]
+fn a_session_without_a_status_line_is_kept_warm_from_its_transcript() {
+    let env = Env::new();
+    env.write_config(KEEP_WARM);
+    let run = |sid: &str, path: &Path, vars: &[(&str, &str)]| {
+        let mut payload: Value = serde_json::from_str(&stop_payload(sid, false)).unwrap();
+        payload["transcript_path"] = path.to_str().unwrap().into();
+        ended(env.keepalive(&payload.to_string(), vars)).0
+    };
+    let state = |sid: &str| std::fs::read_to_string(env.cache_file(&format!("{sid}.json"))).ok();
+
+    let rc = [("CLAUDE_CODE_SESSION_ATTENDED", "0"), ("CLAUDE_CODE_BRIDGE_SESSION_ID", "session_x")];
+    let path = transcript(&env, "rc-1", 3000, "1h");
+    assert_eq!(run("rc-1", &path, &rc), Some(0), "the variable alone can come from the session that started this one");
+    let bridge = "{\"type\":\"bridge-session\",\"sessionId\":\"rc-1\"}\n";
+    std::fs::write(&path, bridge.to_string() + &std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(run("rc-1", &path, &rc[..1]), Some(0), "Remote Control is no longer connected");
+    assert_eq!(run("rc-1", &path, &rc), Some(2));
+    let noted = state("rc-1").unwrap();
+    assert!(noted.contains("\"recache_tokens_if_cold\":null") && noted.contains("claude-opus-5-5") && !noted.contains("secret"), "{noted}");
+    ok(&env.run(&["warm", "6", "--session", "rc-1"]));
+    transcript(&env, "nobody", 3000, "1h");
+    assert_eq!(run("nobody", &env.home.join("nobody.jsonl"), &rc[..1]), Some(0), "a run nobody attends");
+    assert_eq!(state("nobody"), None);
+
+    assert_eq!(run("cold", &transcript(&env, "cold", 3700, "1h"), &[]), Some(0));
+    assert_eq!(run("short", &transcript(&env, "short", 60, "5m"), &[]), Some(0));
+    assert_eq!(run("other", &path, &[]), Some(0), "the transcript of another session");
+    assert_eq!(state("other"), None);
+
+    env.cache_expires_in("both", 600, "1h");
+    let before = state("both");
+    assert_eq!(run("both", &transcript(&env, "both", 3000, "1h"), &[]), Some(2));
+    assert_eq!(state("both"), before, "the status line knows more about the same request");
+    env.cache_expires_in("both", -600, "1h");
+    assert_eq!(run("both", &transcript(&env, "both", 3000, "1h"), &[]), Some(2), "a later turn without a status line");
+    let cold = now_ms() - 60_000;
+    std::fs::write(env.cache_file("both.json"), format!(r#"{{"expires_at":{cold},"ttl":"1h","cold_at":{cold}}}"#)).unwrap();
+    assert_eq!(run("both", &transcript(&env, "both", 3000, "1h"), &[]), Some(0), "reported cold after its last request");
+
+    let uncached = transcript(&env, "uncached", 2900, "1h");
+    env.cache_expires_in("uncached", 600, "1h");
+    std::fs::write(&uncached, std::fs::read_to_string(&uncached).unwrap().replace("90000", "0")).unwrap();
+    assert_eq!(run("uncached", &uncached, &[]), Some(0), "the last request did not use the cache");
+}
+
 #[test]
 fn a_change_made_while_a_session_waits_takes_effect() {
     let env = Env::new();
@@ -1301,6 +1363,15 @@ fn statusline_shows_keep_warm_behind_the_countdown() {
     cache_line(&payload, false);
     let state: Value = serde_json::from_slice(&std::fs::read(env.cache_file("sess-1.json")).unwrap()).unwrap();
     assert!(state["expires_at"].as_i64().unwrap() <= now_ms() && state["recache_tokens_if_cold"] == 80400, "{state}");
+    assert_eq!(state["cold_at"], state["expires_at"]);
+    let first = state["cold_at"].clone();
+    cache_line(&payload, false);
+    let again: Value = serde_json::from_slice(&std::fs::read(env.cache_file("sess-1.json")).unwrap()).unwrap();
+    assert_eq!(again["cold_at"], first, "the first report counts");
+    std::fs::remove_file(env.cache_file("sess-1.json")).unwrap();
+    cache_line(&payload, false);
+    let alone: Value = serde_json::from_slice(&std::fs::read(env.cache_file("sess-1.json")).unwrap()).unwrap();
+    assert!(alone["cold_at"].is_i64() && alone["ttl"].is_null(), "{alone}");
     assert_eq!(ended(env.keepalive(&stop_payload("sess-1", false), &[])), (Some(0), String::new()), "a cache reported cold is not woken");
 }
 

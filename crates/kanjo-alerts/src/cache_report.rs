@@ -45,7 +45,7 @@ impl Sums {
 
     fn ratio(&self) -> Option<f64> {
         let denom = self.read + self.write + self.input;
-        (denom > 0).then(|| self.read as f64 / denom as f64)
+        (denom > 0).then_some(self.read as f64 / denom as f64)
     }
 }
 

@@ -611,9 +611,9 @@ pub(crate) fn process_line(line: &[u8], ctx: &mut FileCtx, out: &mut Chunk) {
 }
 
 #[derive(Deserialize)]
-struct Stamp<'a> {
+pub(crate) struct Stamp<'a> {
     #[serde(borrow, default)]
-    timestamp: Str<'a>,
+    pub timestamp: Str<'a>,
     #[serde(borrow, default)]
     message: Option<StampMessage<'a>>,
 }

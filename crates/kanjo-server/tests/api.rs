@@ -712,7 +712,13 @@ async fn keep_warm_is_chosen_per_session() {
 
     let now = kanjo_core::time::now_ms();
     let expires_at = now + 3_600_000;
-    let cache = kanjo_core::cache_state::CacheState { expires_at, recache_tokens_if_cold: None, ttl: Some("1h".into()), model_id: None };
+    let cache = kanjo_core::cache_state::CacheState {
+        expires_at,
+        recache_tokens_if_cold: None,
+        ttl: Some("1h".into()),
+        model_id: None,
+        cold_at: None,
+    };
     for id in ["s-1", "s-live"] {
         kanjo_core::cache_state::write(&paths.cache_state_dir(), id, &cache, now).unwrap();
     }

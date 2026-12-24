@@ -993,7 +993,7 @@ dto! {
         Disabled,
         /// Off for this session.
         Off,
-        /// The cache lifetime is unknown (no status line yet) or 5 minutes, too short to keep warm.
+        /// The cache lifetime is unknown (no cache state) or 5 minutes, too short to keep warm.
         Unavailable,
         /// The hold starts when the next turn ends.
         Ready,
@@ -1059,7 +1059,7 @@ impl Tokens {
     /// cache read / (cache read + cache writes + uncached input); `None` when there was no input at all.
     pub fn cache_hit_ratio(&self) -> Option<f64> {
         let denom = self.cache_read + self.cache_write_5m + self.cache_write_1h + self.input;
-        (denom > 0).then(|| self.cache_read as f64 / denom as f64)
+        (denom > 0).then_some(self.cache_read as f64 / denom as f64)
     }
 }
 
@@ -1088,5 +1088,5 @@ impl std::iter::Sum for Usage {
 
 /// Percent change from `previous` to `current`; `None` without a baseline.
 pub fn delta_pct(current: f64, previous: f64) -> Option<f64> {
-    (previous.abs() > 1e-9).then(|| (current - previous) / previous * 100.0)
+    (previous.abs() > 1e-9).then_some((current - previous) / previous * 100.0)
 }
