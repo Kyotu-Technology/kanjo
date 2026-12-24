@@ -28,7 +28,7 @@ pub struct CacheState {
     /// `"1h"` or `"5m"` as Claude Code reports it.
     pub ttl: Option<String>,
     pub model_id: Option<String>,
-    /// When the cache was found cold before its time; `expires_at` is the same moment then.
+    /// When the cache was found cold although no expiry said so; `expires_at` is not later then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cold_at: Option<i64>,
 }

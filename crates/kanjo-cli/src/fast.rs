@@ -79,8 +79,17 @@ pub fn statusline(home: Option<PathBuf>, claude_dir: Option<PathBuf>, no_color: 
         // A cache reported cold has no expiry time, so the one stored before must not stay in the future.
         let cold = || {
             r.cache.as_ref().filter(|c| c.warm == Some(false))?;
-            let old = cache_state::read(&dir, &r.session_id).filter(|s| s.expires_at > now)?;
-            Some(CacheState { expires_at: now, cold_at: Some(now), ..old })
+            match cache_state::read(&dir, &r.session_id) {
+                Some(old) if old.cold_at.is_some() => None,
+                Some(old) => Some(CacheState { expires_at: old.expires_at.min(now), cold_at: Some(now), ..old }),
+                None => Some(CacheState {
+                    expires_at: now,
+                    recache_tokens_if_cold: None,
+                    ttl: None,
+                    model_id: r.model_id.clone(),
+                    cold_at: Some(now),
+                }),
+            }
         };
         if let Some(state) = CacheState::from_record(r).or_else(cold) {
             let _ = cache_state::write(&dir, &r.session_id, &state, now);

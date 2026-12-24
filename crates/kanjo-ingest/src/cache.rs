@@ -7,7 +7,7 @@ use kanjo_core::cache_state::CacheState;
 use kanjo_core::time::{HOUR_MS, MINUTE_MS};
 use kanjo_core::Result;
 use serde::Deserialize;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// How much of the end of the file is read.
@@ -43,9 +43,17 @@ struct Written {
     ephemeral_1h_input_tokens: Option<i64>,
 }
 
+#[derive(Deserialize)]
+struct System<'a> {
+    #[serde(borrow, default)]
+    subtype: Str<'a>,
+    #[serde(borrow, default)]
+    timestamp: Str<'a>,
+}
+
 struct Request {
     id: String,
-    model: String,
+    model: Option<String>,
     started: Option<i64>,
     cached: bool,
 }
@@ -60,7 +68,7 @@ fn tail(path: &Path) -> Result<Vec<u8>> {
 }
 
 /// The cache after the last request of the main conversation: cold when that
-/// request did not use it, `None` when the end of the file does not show when the
+/// request did not use it or the conversation was compacted since, `None` when the end of the file does not show when the
 /// request started or how long the cache lives. The lifetime counts from the start
 /// of the request, as in the status line. The tokens of a cold resend stay unknown.
 pub fn cache_from_transcript(path: &Path) -> Result<Option<CacheState>> {
@@ -71,6 +79,13 @@ pub fn cache_from_transcript(path: &Path) -> Result<Option<CacheState>> {
                 let stamp = serde_json::from_slice::<Stamp>(line).ok();
                 asked = stamp.and_then(|s| s.timestamp.get().and_then(parse_ts)).or(asked);
             }
+            Kind::Known("system") => {
+                let Ok(s) = serde_json::from_slice::<System>(line) else { continue };
+                if s.subtype.get() == Some("compact_boundary") {
+                    let model = last.and_then(|l| l.model);
+                    last = Some(Request { id: String::new(), model, started: s.timestamp.get().and_then(parse_ts), cached: false });
+                }
+            }
             Kind::Known("assistant") => {
                 let Ok(Reply { side, message: m }) = serde_json::from_slice::<Reply>(line) else { continue };
                 let (Some(id), Some(model)) = (m.id.get(), m.model.get().filter(|m| *m != "<synthetic>")) else { continue };
@@ -79,7 +94,7 @@ pub fn cache_from_transcript(path: &Path) -> Result<Option<CacheState>> {
                 }
                 // A response is several records with one id; the request started before the first.
                 if last.as_ref().is_none_or(|l| l.id != id) {
-                    last = Some(Request { id: id.into(), model: model.into(), started: asked, cached: false });
+                    last = Some(Request { id: id.into(), model: Some(model.into()), started: asked, cached: false });
                 }
                 let written = m.usage.cache_creation_input_tokens.unwrap_or(0);
                 let (w5m, w1h) = m
@@ -104,7 +119,7 @@ pub fn cache_from_transcript(path: &Path) -> Result<Option<CacheState>> {
         expires_at,
         recache_tokens_if_cold: None,
         ttl: ttl.map(str::to_string),
-        model_id: Some(model),
+        model_id: model,
         cold_at,
     };
     Ok(match ttl {
@@ -116,7 +131,9 @@ pub fn cache_from_transcript(path: &Path) -> Result<Option<CacheState>> {
 
 /// Whether the transcript belongs to a session that has been connected to Remote Control.
 pub fn has_remote_control(path: &Path) -> bool {
-    tail(path).is_ok_and(|b| b.split(|b| *b == b'\n').any(|line| matches!(kind_of(line), Kind::Known("bridge-session"))))
+    let Ok(file) = std::fs::File::open(path) else { return false };
+    let mut lines = BufReader::new(file).split(b'\n').map_while(|l| l.ok());
+    lines.any(|line| matches!(kind_of(&line), Kind::Known("bridge-session")))
 }
 
 #[cfg(test)]
@@ -202,6 +219,16 @@ mod tests {
         assert_eq!(cache(&lines), state(T0 + HOUR_MS, "1h"));
         assert_eq!(cache(&[user(0)]), None);
         assert!(cache_from_transcript(Path::new("/missing/s1.jsonl")).is_err());
+    }
+
+    #[test]
+    fn a_compacted_conversation_is_cold_until_its_next_request() {
+        let boundary = format!(r#"{{"type":"system","subtype":"compact_boundary","timestamp":"{}"}}"#, at(60_000));
+        let mut lines = vec![user(0), reply(1_000, "m1", 0, 0, 900, false), boundary, user(61_000)];
+        let cold = cache(&lines).unwrap();
+        assert_eq!((cold.cold_at, cold.model_id.as_deref()), (Some(T0 + 60_000), Some("claude-test-1")));
+        lines.push(reply(62_000, "m2", 0, 0, 300, false));
+        assert_eq!(cache(&lines), state(T0 + 61_000 + HOUR_MS, "1h"));
     }
 
     #[test]

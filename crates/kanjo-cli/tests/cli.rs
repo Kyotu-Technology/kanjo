@@ -1364,6 +1364,14 @@ fn statusline_shows_keep_warm_behind_the_countdown() {
     let state: Value = serde_json::from_slice(&std::fs::read(env.cache_file("sess-1.json")).unwrap()).unwrap();
     assert!(state["expires_at"].as_i64().unwrap() <= now_ms() && state["recache_tokens_if_cold"] == 80400, "{state}");
     assert_eq!(state["cold_at"], state["expires_at"]);
+    let first = state["cold_at"].clone();
+    cache_line(&payload, false);
+    let again: Value = serde_json::from_slice(&std::fs::read(env.cache_file("sess-1.json")).unwrap()).unwrap();
+    assert_eq!(again["cold_at"], first, "the first report counts");
+    std::fs::remove_file(env.cache_file("sess-1.json")).unwrap();
+    cache_line(&payload, false);
+    let alone: Value = serde_json::from_slice(&std::fs::read(env.cache_file("sess-1.json")).unwrap()).unwrap();
+    assert!(alone["cold_at"].is_i64() && alone["ttl"].is_null(), "{alone}");
     assert_eq!(ended(env.keepalive(&stop_payload("sess-1", false), &[])), (Some(0), String::new()), "a cache reported cold is not woken");
 }
 
