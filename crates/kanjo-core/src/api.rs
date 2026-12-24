@@ -993,7 +993,7 @@ dto! {
         Disabled,
         /// Off for this session.
         Off,
-        /// The cache lifetime is unknown (no status line yet) or 5 minutes, too short to keep warm.
+        /// The cache lifetime is unknown (no cache state) or 5 minutes, too short to keep warm.
         Unavailable,
         /// The hold starts when the next turn ends.
         Ready,

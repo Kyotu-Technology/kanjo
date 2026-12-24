@@ -21,6 +21,6 @@ test('every state reads as a sentence', () => {
   expect(describe(warm({ state: 'holding', until }))).toBe('The cache is kept warm until 19:05.');
   expect(describe(warm({ chosen_hours: 6 }))).toContain('6 h');
   expect(describe(warm({ state: 'unavailable' }))).toContain('5 minutes');
-  expect(describe(warm({ state: 'unavailable', cache_expires_at: null }))).toContain('status line');
+  expect(describe(warm({ state: 'unavailable', cache_expires_at: null }))).toContain('next turn ends');
   for (const state of ['disabled', 'off', 'ended'] as const) expect(describe(warm({ state }))).toMatch(/^[A-Z].*\.$/);
 });

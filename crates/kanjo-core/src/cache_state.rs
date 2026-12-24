@@ -1,11 +1,13 @@
 //! Per-session prompt cache state that `kanjo statusline` leaves for the
-//! cache guard hook, one small JSON file per session in
+//! cache guard and keep-warm, or `kanjo keepalive` for a session without a
+//! status line, one small JSON file per session in
 //! `Paths::cache_state_dir`, beside the guard's own marker and the empty
 //! file `kanjo hook` keeps while the session waits on background work.
 //! Holds figures only, never prompt text.
 
 use crate::paths::{create_private_dir, write_private_atomic};
 use crate::statusline::StatuslineRecord;
+use crate::time::{HOUR_MS, MINUTE_MS};
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -16,12 +18,12 @@ pub const MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// The same for a session's own keep-warm hours, so "off" outlasts a longer pause.
 const MAX_CHOICE_AGE_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 
-/// What the statusline last saw of a session's prompt cache.
+/// What the statusline, or the transcript, last said of a session's prompt cache.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CacheState {
     /// Epoch milliseconds when the cache expires.
     pub expires_at: i64,
-    /// Tokens written again if the cache is cold; `None` when unknown (right after compaction).
+    /// Tokens written again if the cache is cold; `None` when unknown (right after compaction, or read from the transcript).
     pub recache_tokens_if_cold: Option<i64>,
     /// `"1h"` or `"5m"` as Claude Code reports it.
     pub ttl: Option<String>,
@@ -38,6 +40,15 @@ impl CacheState {
             ttl: cache.ttl.clone(),
             model_id: record.model_id.clone(),
         })
+    }
+
+    /// Whether this state is of a later request than `other`. Requests are compared
+    /// and not expiry times: a cache of 5 minutes can replace one of an hour.
+    pub fn newer_than(&self, other: &CacheState) -> bool {
+        /// The status line gives whole seconds, so two readings of one request differ a little.
+        const SAME_REQUEST_MS: i64 = 5_000;
+        let asked = |s: &CacheState| s.expires_at.saturating_sub(if s.ttl.as_deref() == Some("5m") { 5 * MINUTE_MS } else { HOUR_MS });
+        asked(self) > asked(other).saturating_add(SAME_REQUEST_MS)
     }
 }
 
@@ -127,6 +138,16 @@ mod tests {
         assert_eq!(state_file(Path::new("/d"), "s1"), Some(PathBuf::from("/d/s1.json")));
         assert_eq!(confirm_file(Path::new("/d"), "s1"), Some(PathBuf::from("/d/s1.confirm")));
         assert_eq!(waiting_file(Path::new("/d"), "s1"), Some(PathBuf::from("/d/s1.waiting")));
+    }
+
+    #[test]
+    fn a_later_request_is_newer_whatever_its_lifetime() {
+        let hour = state(HOUR_MS);
+        let short = |expires_at| CacheState { ttl: Some("5m".into()), ..state(expires_at) };
+        assert!(!state(HOUR_MS + 1_000).newer_than(&hour), "the same request, rounded");
+        assert!(state(HOUR_MS + 6_000).newer_than(&hour));
+        assert!(short(35 * MINUTE_MS).newer_than(&hour));
+        assert!(!hour.newer_than(&short(35 * MINUTE_MS)));
     }
 
     #[test]

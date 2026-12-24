@@ -684,8 +684,8 @@ pub fn warm(app: &App, hours: Option<&str>, session: Option<String>) -> CliResul
         return Err(fail(
             tr!(lang, "Kanjo knows no session \"{id}\".", "Kanjo nie zna sesji \"{id}\"."),
             lang.t(
-                "check the id; a session is known once Kanjo's status line has run in it.",
-                "sprawdź identyfikator; sesja jest znana, gdy pasek stanu Kanjo choć raz się w niej pokaże.",
+                "check the id; a session is known once Kanjo's status line has run in it, or a turn has ended in it with keep-warm on.",
+                "sprawdź identyfikator; sesja jest znana, gdy pasek stanu Kanjo choć raz się w niej pokaże albo gdy przy włączonym podtrzymaniu skończy się w niej tura.",
             )
             .into(),
         ));

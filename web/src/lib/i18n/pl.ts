@@ -1248,7 +1248,7 @@ const pl: Messages = {
         ready: 'Włączone: czas ({hours}) zacznie płynąć po zakończeniu następnej tury.',
         off: 'Wyłączone dla tej sesji: jej pamięć podręczna wygaśnie jak zwykle, gdy sesja będzie bezczynna.',
         ended: 'Zakończone: czas minął albo pamięć podręczna wygasła. Następny prompt zacznie je od nowa.',
-        unknown: 'Jeszcze niemożliwe: Kanjo nie widziało pamięci podręcznej tej sesji. Pasek stanu poda ją po następnej odpowiedzi.',
+        unknown: 'Jeszcze niemożliwe: Kanjo nie widziało pamięci podręcznej tej sesji. Pozna ją, gdy skończy się następna tura.',
         short: 'Niemożliwe: pamięć podręczna tej sesji żyje tylko 5 minut, za krótko, żeby ją podtrzymać.',
         disabled: 'Podtrzymanie jest wyłączone, więc pamięć podręczna wygaśnie jak zwykle, gdy sesja będzie bezczynna.',
         open_settings: 'Otwórz ustawienia',

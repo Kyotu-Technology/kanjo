@@ -19,7 +19,7 @@ use kanjo_setup::statusline::{cache_is_warm, render, render_cache, render_warm, 
 use serde::de::{IgnoredAny, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::io::{IsTerminal, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -217,6 +217,7 @@ struct KeepaliveInput {
     cwd: Option<serde_json::Value>,
     agent_type: Option<serde_json::Value>,
     background_tasks: Option<serde_json::Value>,
+    transcript_path: Option<serde_json::Value>,
 }
 
 fn waits_on_agents(input: &KeepaliveInput) -> bool {
@@ -224,9 +225,27 @@ fn waits_on_agents(input: &KeepaliveInput) -> bool {
     tasks.into_iter().flatten().filter_map(|t| t.get("type")?.as_str()).any(|k| k.contains("subagent") || k.contains("workflow"))
 }
 
-/// False for `claude -p` and SDK runs, where Claude Code sets 0.
+/// False for `claude -p` and SDK runs, where Claude Code sets 0, unless someone
+/// is connected through Remote Control.
 fn attended() -> bool {
     std::env::var("CLAUDE_CODE_SESSION_ATTENDED").map_or(true, |v| v.trim() != "0")
+        || std::env::var("CLAUDE_CODE_BRIDGE_SESSION_ID").is_ok_and(|v| !v.trim().is_empty())
+}
+
+/// Notes the cache of a session from its transcript when that changed since `seen`: without a
+/// status line (Remote Control server, desktop app, editors) nothing else does. What the status
+/// line said about the same request stays.
+fn note_cache(paths: &Paths, session_id: &str, transcript: &Path, seen: &mut Option<SystemTime>) {
+    let modified = std::fs::metadata(transcript).and_then(|m| m.modified()).ok();
+    if modified == *seen {
+        return;
+    }
+    *seen = modified;
+    let Ok(Some(state)) = kanjo_ingest::cache_from_transcript(transcript) else { return };
+    let dir = paths.cache_state_dir();
+    if cache_state::read(&dir, session_id).is_none_or(|old| state.newer_than(&old)) {
+        let _ = cache_state::write(&dir, session_id, &state, kanjo_core::time::now_ms());
+    }
 }
 
 /// Milliseconds.
@@ -257,8 +276,8 @@ fn release_marker(marker: &std::path::Path, token: &str) -> bool {
 /// Stop hook run with `asyncRewake`: waits while background agents run or an
 /// idle session is kept warm, and shortly before the session's one-hour cache
 /// expires exits 2, so Claude Code wakes the session for a short turn.
-/// `Wait::step` decides; settings, the session's choice and the cache state are
-/// read again on every check. The marker file in `Paths::keepalive_dir` says a
+/// `Wait::step` decides; settings, the session's choice, the transcript and the
+/// cache state are read again on every check. The marker file in `Paths::keepalive_dir` says a
 /// waiter is there: a later Stop replaces its token, which makes this waiter
 /// stand down. The same command on UserPromptSubmit marks it busy, so nothing is
 /// woken during a turn, and on StopFailure and Interrupt, which end a turn
@@ -307,11 +326,19 @@ pub fn keepalive(home: Option<PathBuf>, claude_dir: Option<PathBuf>) -> ExitCode
     let delay = keepalive_delay();
     let poll = if delay < 60_000 { 1000 } else { 15_000 };
     let start = SystemTime::now();
+    let transcript = text(&k.transcript_path)
+        .map(PathBuf::from)
+        .filter(|p| p.extension().is_some_and(|x| x == "jsonl") && p.file_stem().is_some_and(|s| s == session_id.as_str()));
+    let mut seen = None;
     let background = loop {
         let held = std::fs::read_to_string(&marker).unwrap_or_default();
         let busy = held.strip_prefix(keep_warm::BUSY) == Some(token.as_str());
         if !busy && held != token {
             return ExitCode::SUCCESS;
+        }
+        // Read again on every check: at a Stop the file can still lack the end of the turn.
+        if let Some(t) = &transcript {
+            note_cache(&paths, &session_id, t, &mut seen);
         }
         let elapsed = SystemTime::now().duration_since(start).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
         let pause = if elapsed < delay { poll.min(delay - elapsed) } else { poll };

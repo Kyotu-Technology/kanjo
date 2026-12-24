@@ -5,7 +5,6 @@
   import { t } from '../../lib/i18n/index.svelte';
   import { asApiError } from '../../lib/api/errors';
   import { hourOptions } from '../../lib/keep-warm';
-  import { href } from '../../lib/router';
   import { api, app, cache, describeError } from '../../lib/stores/app.svelte';
   import Card from '../../lib/ui/Card.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -86,9 +85,6 @@
             disabled={demo}
           />
           <p class="hint">{t('settings.keepalive.warm_hours_help')}</p>
-        {/if}
-        {#if !h.statusline_installed && !demo}
-          <p class="note warn"><Icon name="info" size={16} /><span>{t('settings.keepalive.warm_statusline')} <a href={href('/system')}>{t('settings.keepalive.warm_connect')}</a></span></p>
         {/if}
       </div>
       <Switch

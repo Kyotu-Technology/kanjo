@@ -6,6 +6,7 @@
 //! extracted; conversation text is read solely by [`read_transcript`], on
 //! demand, and never stored.
 
+mod cache;
 mod config_files;
 #[doc(hidden)]
 pub mod diagnostics;
@@ -18,6 +19,7 @@ mod toplevel;
 mod transcript;
 mod watch;
 
+pub use cache::cache_from_transcript;
 pub use kanjo_core::api::{IngestStatus, Transcript, TranscriptMessage};
 pub use transcript::{read_transcript, MAX_TEXT_CHARS};
 pub use watch::WatchHandle;

@@ -1179,7 +1179,7 @@ const en = {
         ready: 'On: the {hours} start when the next turn ends.',
         off: 'Off for this session: its cache expires as usual once the session is idle.',
         ended: 'Ended: the hours ran out or the cache expired. Your next prompt starts it again.',
-        unknown: 'Not possible yet: Kanjo has not seen the cache of this session. The status line reports it after the next reply.',
+        unknown: 'Not possible yet: Kanjo has not seen the cache of this session. It is known once the next turn ends.',
         short: 'Not possible: the cache of this session lives only 5 minutes, too short to keep warm.',
         disabled: 'Keep warm is switched off, so the cache expires as usual once the session is idle.',
         open_settings: 'Open settings',
