@@ -19,8 +19,8 @@
 #
 # scan reads the last release tag and origin/main as last fetched, and changes
 # neither. It needs cargo-audit, jq, npm and gh. fix takes what scan printed
-# from the environment: RELEASE_STEPS, MAIN_STEPS, NPM and ADVISORIES; with
-# TRIAL=true it stops before the tag and leaves main alone. A step that is
+# from the environment: LAST, RELEASE_STEPS, MAIN_STEPS, NPM and ADVISORIES;
+# with TRIAL=true it stops before the tag and leaves main alone. A step that is
 # already in place is skipped, so a run that stopped half way can be repeated.
 #
 # run, trial and fix need gh with a token that may write contents and pull
@@ -161,7 +161,7 @@ cleanup() {
 # The exit trap from the push of $branch to $remote on.
 withdraw() {
 	[ -z "$pr" ] || gh pr close "$pr" || true
-	git push --quiet "$remote" --delete "$branch" || true
+	git push --quiet "$remote" --delete "$branch" || git push --quiet origin --delete "$branch" || true
 	cleanup
 }
 
@@ -177,7 +177,8 @@ propose() {
 	branch=$1
 	remote=${TAG_REMOTE:?}
 	pr=
-	[ -z "$(git ls-remote --heads "$remote" "$branch")" ] || die "$branch exists on origin; an earlier run stopped half way"
+	found=$(git ls-remote --heads "$remote" "$branch")
+	[ -z "$found" ] || die "$branch exists on origin; an earlier run stopped half way"
 	git checkout --quiet -b "$branch"
 	commit "$2"
 	git push --quiet origin "$branch"
@@ -250,17 +251,39 @@ FINDINGS='
 ] | join(" "))),
 ((.warnings.yanked // [])[] | "\(.package.name)@\(.package.version) yanked")'
 
-# Moves crate $1 to version $2. What has to move along is at least a week old,
-# unless that leaves no solution.
+# Every crate of Cargo.lock as name@version.
+crates() {
+	awk '/^name = / { name = $3 } /^version = / && name { print name "@" $3; name = "" }' Cargo.lock | tr -d '"'
+}
+
+# cargo update that takes only versions at least a week old.
+aged() {
+	CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE='7 days' cargo update --quiet "$@" >&2
+}
+
+# Moves crate $1 to version $2, however new that is: an advisory names it. What
+# moved along goes to a version a week old where one fits.
 move() {
-	CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE='7 days' cargo update --quiet -p "$1" --precise "$2" >&2 ||
-		cargo update --quiet -p "$1" --precise "$2" >&2
+	before_move=$(crates)
+	cargo update --quiet -p "$1" --precise "$2" >&2 || return
+	# Again after a change: a crate can hold another one at a new version.
+	until [ "${settled:-}" = "$(crates)" ]; do
+		settled=$(crates)
+		for moved in $(crates | grep -vxF -- "$before_move"); do
+			[ "$moved" = "${1%@*}@$2" ] || aged -p "$moved" || true
+		done
+	done
+}
+
+# Moves the yanked crate $1 to whatever its dependents take. Fails when it stays.
+replace_yanked() {
+	aged -p "$1" && ! locked "${1%@*}" | grep -qxF -- "${1#*@}"
 }
 
 # Moves the crates of the current tree that have an advisory or were yanked.
-# Sets steps (name@old=new, in order), ids (the advisories the tree had) and
-# left (the findings without a fix). An advisory's own version is asked for, not
-# the newest: somebody has looked at it.
+# Sets steps (name@old=new, for a yanked crate name@old~, in order), ids (the
+# advisories the tree had) and left (the findings without a fix). An advisory's
+# own version is asked for, not the newest: somebody has looked at it.
 repair() {
 	steps=
 	# cargo-audit finds yanked crates only through the index cache this fills.
@@ -274,13 +297,10 @@ repair() {
 		while read -r crate id fixed; do
 			name=${crate%@*}
 			old=${crate#*@}
-			had=$(locked "$name")
-			printf '%s\n' "$had" | grep -qxF -- "$old" || continue
+			locked "$name" | grep -qxF -- "$old" || continue
 			if [ "$id" = yanked ]; then
 				# Nobody has looked at the replacement: it has to be a week old.
-				CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE='7 days' cargo update --quiet -p "$crate" >&2 || continue
-				new=$(locked "$name" | grep -vxF -- "$had" | tail -n 1)
-				[ -z "$new" ] || steps="$steps $crate=$new"
+				replace_yanked "$crate" && steps="$steps $crate~"
 				continue
 			fi
 			for new in $(printf '%s\n' "$fixed" | tr ' ' '\n' | sort -V); do
@@ -309,54 +329,50 @@ svelte_flagged() {
 		jq -er --argjson ui "$ui" '.vulnerabilities | keys | map(select(IN($ui[]))) | join(" ")' || die "npm audit gave no report"
 }
 
-# Updates only the packages $1, within the ranges their dependents allow.
-fix_svelte() {
-	(cd web && printf '%s\n' "$1" | xargs npm update --package-lock-only) >&2 && still=$(svelte_flagged) && [ -z "$still" ]
-}
-
-# The version of package $1 in the package-lock.json on stdin.
-npm_version() {
-	jq -r --arg key "node_modules/$1" '.packages[$key].version'
-}
-
 report_unfixed() {
 	unfixed="$unfixed${unfixed:+; }$1"
 }
 
-# A tag that was never published may have been withheld: nothing is built on it.
+# Whether the release of tag $last is out. A tag without one may have been
+# withheld: nothing is built on it.
+published() {
+	[ "$(gh release view "$last" --json isDraft --jq .isDraft)" = false ]
+}
+
 scan_release() {
-	[ "$(gh release view "$last" --json isDraft --jq .isDraft)" = false ] || {
-		report_unfixed "$last has no published GitHub release"
+	published || {
+		report_unfixed "$last has no published GitHub release and was not audited"
 		return
 	}
 	tree "$last"
 	repair
 	advisories=$ids
 	flagged=$(svelte_flagged)
-	if [ -n "$advisories$flagged" ]; then
-		if [ -n "$left" ]; then
-			report_unfixed "$last${steps:+ after$steps}: $left"
-		else
-			release=$steps
-			if [ -n "$flagged" ]; then
-				if fix_svelte "$flagged"; then npm=true; else report_unfixed "$last: $flagged flagged by npm audit"; fi
-			fi
-			[ -n "$advisories$npm" ] || release=
-		fi
+	if [ -n "$flagged" ]; then
+		# Dependabot fixes main, and the release takes the packages from there.
+		if [ -z "$main_flagged" ]; then npm=true; else report_unfixed "$last: npm audit flags $flagged, and on main $main_flagged"; fi
+	fi
+	[ -n "$advisories$npm" ] || return 0
+	if [ -z "$left" ]; then
+		release=$steps
+	else
+		npm=
+		report_unfixed "$last${steps:+ after$steps}: $left"
 	fi
 }
 
 scan() {
 	release='' main='' npm='' advisories='' sync='' unfixed=''
 	last=$(last_release)
-	scan_release
 
 	tree origin/main
 	repair
 	if [ -n "$left" ]; then report_unfixed "main${steps:+ after$steps}: $left"; else main=$steps; fi
 	if lower "$(workspace_version)" "${last#v}"; then sync=true; fi
+	main_flagged=$(svelte_flagged)
 
-	printf '%s\n' "release=${release# }" "main=${main# }" "npm=$npm" "advisories=$advisories" "sync=$sync" "unfixed=$unfixed"
+	scan_release
+	printf '%s\n' "last=$last" "release=${release# }" "main=${main# }" "npm=$npm" "advisories=$advisories" "sync=$sync" "unfixed=$unfixed"
 }
 
 # Dies unless every word of $2 matches the pattern $1.
@@ -370,22 +386,26 @@ valid() {
 apply() {
 	applied=
 	for step in $1; do
-		crate=${step%=*}
+		crate=${step%%[=~]*}
 		locked "${crate%@*}" | grep -qxF -- "${crate#*@}" || continue
-		move "$crate" "${step#*=}"
+		case $step in
+		*~) replace_yanked "$crate" ;;
+		*) move "$crate" "${step#*=}" ;;
+		esac
 		applied="$applied $step"
 	done
 }
 
-# Prints steps as "`name` old -> new", a crate that moved twice only once.
+# Prints steps as "`name` old -> new" or "`name` old (yanked)", a crate that
+# moved twice only once.
 moves() {
-	printf '%s\n' "$1" | tr ' ' '\n' | sed 's/@\([^@=]*\)=/ \1 /' | awk '
+	printf '%s\n' "$1" | tr ' ' '\n' | sed 's/@\([^@=~]*\)[=~]/ \1 /' | awk '
 		NF {
 			for (i = 1; i <= n && (name[i] != $1 || to[i] != $2); i++);
 			if (i > n) { n = i; name[i] = $1; from[i] = $2 }
 			to[i] = $3
 		}
-		END { for (i = 1; i <= n; i++) printf "%s`%s` %s -> %s", (i > 1 ? ", " : ""), name[i], from[i], to[i] }'
+		END { for (i = 1; i <= n; i++) printf "%s`%s` %s%s", (i > 1 ? ", " : ""), name[i], from[i], (to[i] == "" ? " (yanked)" : " -> " to[i]) }'
 }
 
 # Waits for the CI run started on commit $oid of $branch. The tagged commit
@@ -410,6 +430,7 @@ still_last() {
 	git fetch --quiet --tags origin main
 	current=$(git show origin/main:Cargo.toml | workspace_version /dev/stdin)
 	[ -n "$current" ] || die "cannot read the version of main"
+	published || die "$last has no published release"
 	if [ "$(last_release)" != "$last" ] || lower "${last#v}" "$current"; then
 		die "main is at $current and the newest tag is $(last_release); a release after $last is the maintainer's"
 	fi
@@ -418,22 +439,15 @@ still_last() {
 # Releases the last release plus the fixes, from a branch off its tag. What main
 # holds beyond that tag stays unreleased.
 fix_release() {
-	git fetch --quiet --tags origin main
-	last=$(last_release)
+	last=${LAST:?}
 	still_last
 
 	tree "$last"
 	apply "$RELEASE_STEPS"
 	if [ -n "$NPM" ]; then
-		flagged=$(svelte_flagged)
-		[ -z "$flagged" ] || fix_svelte "$flagged" || die "npm update does not clear $flagged"
-		for name in $flagged; do
-			old=$(git show HEAD:web/package-lock.json | npm_version "$name")
-			new=$(npm_version "$name" <web/package-lock.json)
-			[ "$old" = "$new" ] || applied="$applied $name@$old=$new"
-		done
+		git checkout --quiet origin/main -- web/package.json web/package-lock.json
 	fi
-	if [ -z "$TRIAL" ] && git diff --quiet; then
+	if [ -z "$TRIAL" ] && git diff --quiet HEAD; then
 		echo "$last already has the fixes; nothing to release"
 		return
 	fi
@@ -458,7 +472,8 @@ fix_release() {
 		links="$links${links:+, }[$id](https://rustsec.org/advisories/$id)"
 	done
 	what=$(moves "$applied")
-	insert_section "$(new_section "$version" Security "Vulnerable or yanked dependencies updated: ${what:-dependencies of svelte}${links:+ ($links)}. Otherwise Kanjo is the same as ${last#v}.")"
+	[ -z "$NPM" ] || what="$what${what:+, }the packages of the web UI"
+	insert_section "$(new_section "$version" Security "Vulnerable or yanked dependencies updated: ${what:-none}${links:+ ($links)}. Otherwise Kanjo is the same as ${last#v}.")"
 	commit "$title"
 	oid=$(git rev-parse HEAD)
 	trap withdraw EXIT
@@ -507,8 +522,9 @@ fix_main() {
 }
 
 fix() {
-	RELEASE_STEPS=${RELEASE_STEPS:-} MAIN_STEPS=${MAIN_STEPS:-} NPM=${NPM:-} ADVISORIES=${ADVISORIES:-} TRIAL=${TRIAL:-}
-	valid '[A-Za-z0-9_][A-Za-z0-9_-]*@[0-9][0-9A-Za-z.+-]*=[0-9][0-9A-Za-z.+-]*' "$RELEASE_STEPS $MAIN_STEPS"
+	LAST=${LAST:-} RELEASE_STEPS=${RELEASE_STEPS:-} MAIN_STEPS=${MAIN_STEPS:-} NPM=${NPM:-} ADVISORIES=${ADVISORIES:-} TRIAL=${TRIAL:-}
+	valid 'v[0-9]+\.[0-9]+\.[0-9]+' "$LAST"
+	valid '[A-Za-z0-9_][A-Za-z0-9_-]*@[0-9][0-9A-Za-z.+-]*(~|=[0-9][0-9A-Za-z.+-]*)' "$RELEASE_STEPS $MAIN_STEPS"
 	valid 'RUSTSEC-[0-9]{4}-[0-9]{4}' "$ADVISORIES"
 	valid true "$NPM $TRIAL"
 	code=0

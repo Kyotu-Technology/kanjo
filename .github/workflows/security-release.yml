@@ -8,8 +8,8 @@ name: Security release
 #
 # The jobs are split by what they may do. scan runs an action and the package
 # registries' answers, and can only read. fix holds the write token and the
-# deploy key of the weekly-release environment and runs no action; it checks
-# every value it takes from scan. report writes issues only: what has no
+# deploy key of the weekly-release environment and runs no action and no npm,
+# which can run code of a package. It checks every value it takes from scan. report writes issues only: what has no
 # automatic fix, or a run that failed, needs a person. Started by hand with
 # trial, the workflow stops before the tag and leaves main and issues alone.
 on:
@@ -38,6 +38,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      last: ${{ steps.scan.outputs.last }}
       release: ${{ steps.scan.outputs.release }}
       main: ${{ steps.scan.outputs.main }}
       npm: ${{ steps.scan.outputs.npm }}
@@ -90,6 +91,7 @@ jobs:
       - name: Fix
         env:
           GH_TOKEN: ${{ github.token }}
+          LAST: ${{ needs.scan.outputs.last }}
           RELEASE_STEPS: ${{ needs.scan.outputs.release }}
           MAIN_STEPS: ${{ needs.scan.outputs.main }}
           NPM: ${{ needs.scan.outputs.npm }}
