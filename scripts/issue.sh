@@ -168,8 +168,8 @@ land() {
 	fi
 
 	# Every check is green here, so gh merges at once; if GitHub still holds the
-	# pull request back, --auto leaves the merge to it. GitHub refuses --auto when
-	# the pull request turned clean after gh looked; then it is merged directly.
+	# pull request back, --auto leaves the merge to it. GitHub refuses --auto on
+	# a pull request it reports as clean; that one is merged directly.
 	err=$(gh pr merge "$pr" --squash --auto --match-head-commit "$head" 2>&1 >/dev/null) || case $err in
 	*"Pull request is in clean status"*) gh pr merge "$pr" --squash --match-head-commit "$head" ;;
 	*) die "$err" ;;
