@@ -10,7 +10,7 @@ We aim to acknowledge a report within five working days and to agree on a disclo
 
 ## Supported versions
 
-Kanjo is before 1.0. Only the most recent release receives security fixes; there are no backports to older release lines.
+Kanjo is before 1.0. Only the most recent release receives security fixes; there are no backports to older release lines. The dependencies of that release are checked for known vulnerabilities every day, and a fix that needs no person is released as the next patch version, without the unreleased changes on `main`.
 
 ## What the project promises
 
