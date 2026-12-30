@@ -43,7 +43,8 @@ printf '%s  %s\n' "$(sum "$WORK/rel/$NAME.tar.gz")" "$NAME.tar.gz" >"$WORK/rel/S
 echo '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}' >"$WORK/rel/SHA256SUMS.sigstore.json"
 
 for tool in sh awk tar gzip sha256sum shasum openssl mktemp find cp mv chmod mkdir rm dirname head cat uname sed grep ldd sysctl tr wc sort date env; do
-	p=$(command -v "$tool" 2>/dev/null) || continue
+	# Not command -v: busybox sh may name its applets without a path, and the stubs need the files.
+	p=$(IFS=:; for d in $PATH; do if [ -x "$d/$tool" ]; then echo "$d/$tool"; break; fi; done)
 	case "$p" in /*) ln -s "$p" "$WORK/sys/$tool" ;; esac
 done
 
