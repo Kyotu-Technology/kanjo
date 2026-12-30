@@ -270,7 +270,8 @@ move() {
 	until [ "${settled:-}" = "$(crates)" ]; do
 		settled=$(crates)
 		for moved in $(crates | grep -vxF -- "$before_move"); do
-			[ "$moved" = "${1%@*}@$2" ] || aged -p "$moved" || true
+			# An advisory leaves out the part after "+".
+			[ "${moved%%+*}" = "${1%@*}@${2%%+*}" ] || aged -p "$moved" || true
 		done
 	done
 }
@@ -356,8 +357,8 @@ scan_release() {
 	if [ -z "$left" ]; then
 		release=$steps
 	else
+		report_unfixed "$last${steps:+ after$steps}: $left${npm:+, npm audit flags $flagged}"
 		npm=
-		report_unfixed "$last${steps:+ after$steps}: $left"
 	fi
 }
 
@@ -401,7 +402,7 @@ apply() {
 moves() {
 	printf '%s\n' "$1" | tr ' ' '\n' | sed 's/@\([^@=~]*\)[=~]/ \1 /' | awk '
 		NF {
-			for (i = 1; i <= n && (name[i] != $1 || to[i] != $2); i++);
+			for (i = 1; i <= n && ($3 == "" || name[i] != $1 || to[i] != $2); i++);
 			if (i > n) { n = i; name[i] = $1; from[i] = $2 }
 			to[i] = $3
 		}
