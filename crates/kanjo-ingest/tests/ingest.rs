@@ -572,3 +572,33 @@ fn watcher_picks_up_appends() {
     drop(handle);
     assert!(!e.ing.status().watcher_running);
 }
+
+#[test]
+fn records_without_usage_are_skipped_and_leave_no_value_behind() {
+    let e = env();
+    e.ing.backfill(&|_| {}).unwrap();
+    let noise =
+        "SELECT count(*) FROM quarantine WHERE record_type IN ('api-request-route', 'call-started', 'denial-counts', 'declined-call')";
+    assert_eq!(e.q::<i64>(noise), 0);
+    assert_eq!(e.q::<i64>("SELECT SUM(requests) FROM usage_hourly"), 5);
+    let bytes = ["kanjo.db", "kanjo.db-wal"].map(|f| std::fs::read(e._dir.path().join(f)).unwrap_or_default()).concat();
+    let stored = |value: &str| bytes.windows(value.len()).any(|w| w == value.as_bytes());
+    assert!(stored("future-thing"), "the search sees what is stored");
+    assert!(!stored("invented-credential") && !stored("invented-input"));
+}
+
+#[test]
+fn set_aside_counts_of_types_known_by_now_are_dropped_at_start() {
+    let e = env_with(false);
+    e.store
+        .write(|tx| {
+            for t in ["api-request-route", "call-started", "denial-counts", "declined-call", "future-thing", "tools-used"] {
+                write::record_quarantine(tx, t, "sessionId,type", "unknown record type", None, 1)?;
+            }
+            write::record_quarantine(tx, "assistant", "message,type", "usage does not deserialize", None, 1)
+        })
+        .unwrap();
+    Ingestor::new(e.store.clone(), e.paths.clone()).unwrap();
+    let left: String = e.q("SELECT group_concat(record_type, ',') FROM (SELECT record_type FROM quarantine ORDER BY record_type)");
+    assert_eq!(left, "assistant,future-thing,tools-used", "a type read by now still needs a rescan");
+}
