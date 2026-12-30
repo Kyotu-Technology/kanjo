@@ -50,6 +50,7 @@ fn healthy() -> (Machine, Config, DatabaseInfo) {
 fn input<'a>(m: &'a Machine, cfg: &'a Config, db: Option<DatabaseInfo>) -> DoctorInput<'a> {
     DoctorInput {
         exe: Some(&m.exe),
+        transcripts: (1, 2),
         database: db,
         last_statusline_at: Some(NOW - 5 * MINUTE_MS),
         quarantined_records: Some(0),

@@ -51,6 +51,8 @@ pub struct DoctorInput<'a> {
     pub now: i64,
     /// The running executable; entries in settings.json pointing elsewhere are reported.
     pub exe: Option<&'a Path>,
+    /// (projects, transcripts), as `kanjo_ingest::count_transcripts` counts them.
+    pub transcripts: (usize, usize),
     pub database: Option<DatabaseInfo>,
     pub database_error: Option<String>,
     pub last_statusline_at: Option<i64>,
@@ -72,6 +74,7 @@ impl<'a> DoctorInput<'a> {
             config,
             now,
             exe: None,
+            transcripts: (0, 0),
             database: None,
             database_error: None,
             last_statusline_at: None,
@@ -152,33 +155,6 @@ fn pl_plural<'s>(n: i64, one: &'s str, few: &'s str, many: &'s str) -> &'s str {
     } else {
         many
     }
-}
-
-fn count_transcripts(dir: &Path) -> std::io::Result<(usize, usize)> {
-    fn walk(dir: &Path, depth: u8, files: &mut usize) {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for e in rd.flatten() {
-            let Ok(ft) = e.file_type() else {
-                continue;
-            };
-            if ft.is_dir() && depth < 4 {
-                walk(&e.path(), depth + 1, files);
-            } else if ft.is_file() && e.path().extension().is_some_and(|x| x == "jsonl") {
-                *files += 1;
-            }
-        }
-    }
-    let mut projects = 0;
-    let mut files = 0;
-    for e in std::fs::read_dir(dir)?.flatten() {
-        if e.file_type().is_ok_and(|t| t.is_dir()) {
-            projects += 1;
-            walk(&e.path(), 1, &mut files);
-        }
-    }
-    Ok((projects, files))
 }
 
 /// Paths other users may read, with their mode.
@@ -267,7 +243,7 @@ pub fn run(input: &DoctorInput, lang: &str) -> Vec<DoctorCheck> {
 
     let title = l.t("Session transcripts", "Transkrypty sesji");
     let projects = p.claude_projects();
-    match count_transcripts(&projects) {
+    match std::fs::read_dir(&projects).map(|_| input.transcripts) {
         Ok((0, _)) | Ok((_, 0)) => out.push(check(
             "projects",
             CheckStatus::Warn,

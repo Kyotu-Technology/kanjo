@@ -751,6 +751,31 @@ fn up_edits_settings_json_and_keeps_a_backup() {
 }
 
 #[test]
+fn up_and_doctor_count_the_transcripts_import_reads() {
+    let env = Env::new();
+    let projects = env.claude.join("projects");
+    let workflow = projects.join("-work-app/s1/subagents/workflows/wf-1");
+    std::fs::create_dir_all(&workflow).unwrap();
+    std::fs::create_dir_all(projects.join("-work-empty")).unwrap();
+    for file in [
+        projects.join("-work-app/s1.jsonl"),
+        projects.join("-work-app/s1/subagents/agent-a1.jsonl"),
+        workflow.join("agent-b2.jsonl"),
+        workflow.join("journal.jsonl"),
+    ] {
+        std::fs::write(file, "").unwrap();
+    }
+    let up = env.run(&["up", "--no-service", "--no-open"]);
+    assert_eq!(up.status.code(), Some(1), "stops at the question");
+    let doctor = env.run(&["doctor"]);
+    let imported = json(&env.run(&["import", "--json"]));
+    let (up, doctor) = (text(&up.stdout), text(&doctor.stdout));
+    assert!(up.contains(" 3 transcripts in 1 project;"), "{up}");
+    assert!(doctor.contains(" 3 transcripts in 1 project\n"), "{doctor}");
+    assert_eq!(imported["files"], 3);
+}
+
+#[test]
 fn messages_in_both_languages() {
     let env = Env::new();
     let empty_en = env.run(&["status"]);

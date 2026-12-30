@@ -89,6 +89,8 @@ fn backfill_imports_the_fixture() {
     let st = e.ing.backfill(&|s| seen.lock().unwrap().push(s.files_done)).unwrap();
     assert!(!st.backfill_running);
     assert_eq!((st.files_total, st.files_done), (4, 4), "journal.jsonl is not a transcript");
+    std::fs::create_dir(e.paths.claude_projects().join("-work-empty")).unwrap();
+    assert_eq!(kanjo_ingest::count_transcripts(&e.paths.claude_projects()), (1, 4), "the count shown is the count imported");
     assert_eq!(st.requests_stored, 5);
     assert!(!seen.lock().unwrap().is_empty());
 
