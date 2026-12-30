@@ -34,5 +34,5 @@ workspace = true
 
 [dev-dependencies]
 kanjo-core = { path = "../kanjo-core", features = ["testkit"] }
-minisign = "0.10"
+minisign = "0.11"
 tempfile = "3.27.0"
