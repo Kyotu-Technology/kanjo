@@ -45,6 +45,10 @@ pub(crate) const OBSERVED_NOISE: &[&str] = &[
     "data-flow-incomplete",
     "continued-in",
     "fork-context-ref",
+    "api-request-route",
+    "call-started",
+    "denial-counts",
+    "declined-call",
 ];
 
 pub(crate) const HANDLED: &[&str] = &["assistant", "ai-title", "custom-title", "session-owner", "api-request", "tools-used"];
@@ -54,6 +58,12 @@ pub(crate) const META: &[&str] = &["ai-title", "custom-title", "session-owner", 
 
 pub(crate) fn known(kind: &[u8]) -> Option<&'static str> {
     NOISE.iter().chain(OBSERVED_NOISE).chain(HANDLED).copied().find(|k| k.as_bytes() == kind)
+}
+
+pub(crate) const UNKNOWN_TYPE: &str = "unknown record type";
+
+pub(crate) fn is_noise(kind: &str) -> bool {
+    NOISE.contains(&kind) || OBSERVED_NOISE.contains(&kind)
 }
 
 pub(crate) enum Kind {
@@ -598,7 +608,7 @@ pub(crate) fn process_line(line: &[u8], ctx: &mut FileCtx, out: &mut Chunk) {
         Kind::Known(k) if META.contains(&k) => meta(k, line, ctx, out),
         Kind::Known(_) => {}
         Kind::Unknown { kind, signature, version } => {
-            let reason = if kind == "<none>" { "record without type" } else { "unknown record type" };
+            let reason = if kind == "<none>" { "record without type" } else { UNKNOWN_TYPE };
             out.quarantine.push(Quarantined { record_type: kind, signature, reason, version });
         }
         Kind::Invalid => out.quarantine.push(Quarantined {

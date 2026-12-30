@@ -462,6 +462,33 @@ fn titles_turned_off_by_another_ingestor_are_not_written_again() {
 }
 
 #[test]
+fn titles_turned_on_while_an_ingestor_starts_are_kept() {
+    let e = env();
+    e.titles(true);
+    e.ing.backfill(&|_| {}).unwrap();
+    let mut s = kanjo_core::settings::Settings::load(&e.store).unwrap();
+    s.privacy.session_titles = false;
+    s.save(&e.store).unwrap();
+    s.privacy.session_titles = true;
+    std::thread::scope(|scope| {
+        e.store
+            .write(|tx| {
+                s.save_in(tx)?;
+                scope.spawn(|| Ingestor::new(e.store.clone(), e.paths.clone()).unwrap());
+                // Long enough for the new ingestor to read titles as off and wait to clear them.
+                std::thread::sleep(Duration::from_millis(500));
+                Ok(())
+            })
+            .unwrap();
+    });
+    assert_eq!(
+        e.q::<Option<String>>(&format!("SELECT title FROM sessions WHERE id = '{A}'")),
+        Some("Refactor the invented checkout".into())
+    );
+    assert_eq!(e.q::<i64>("SELECT count(*) FROM settings WHERE key = 'titles:rescanned'"), 1);
+}
+
+#[test]
 fn config_fingerprints_baseline_then_changes() {
     let e = env_with(false);
     let claude = e.paths.claude_dir.clone();
@@ -571,4 +598,34 @@ fn watcher_picks_up_appends() {
     assert_eq!(report.inserted, 1);
     drop(handle);
     assert!(!e.ing.status().watcher_running);
+}
+
+#[test]
+fn records_without_usage_are_skipped_and_leave_no_value_behind() {
+    let e = env();
+    e.ing.backfill(&|_| {}).unwrap();
+    let noise =
+        "SELECT count(*) FROM quarantine WHERE record_type IN ('api-request-route', 'call-started', 'denial-counts', 'declined-call')";
+    assert_eq!(e.q::<i64>(noise), 0);
+    assert_eq!(e.q::<i64>("SELECT SUM(requests) FROM usage_hourly"), 5);
+    let bytes = ["kanjo.db", "kanjo.db-wal"].map(|f| std::fs::read(e._dir.path().join(f)).unwrap_or_default()).concat();
+    let stored = |value: &str| bytes.windows(value.len()).any(|w| w == value.as_bytes());
+    assert!(stored("future-thing"), "the search sees what is stored");
+    assert!(!stored("invented-credential") && !stored("invented-input"));
+}
+
+#[test]
+fn set_aside_counts_of_types_known_by_now_are_dropped_at_start() {
+    let e = env_with(false);
+    e.store
+        .write(|tx| {
+            for t in ["api-request-route", "call-started", "denial-counts", "declined-call", "future-thing", "tools-used"] {
+                write::record_quarantine(tx, t, "sessionId,type", "unknown record type", None, 1)?;
+            }
+            write::record_quarantine(tx, "assistant", "message,type", "usage does not deserialize", None, 1)
+        })
+        .unwrap();
+    Ingestor::new(e.store.clone(), e.paths.clone()).unwrap();
+    let left: String = e.q("SELECT group_concat(record_type, ',') FROM (SELECT record_type FROM quarantine ORDER BY record_type)");
+    assert_eq!(left, "assistant,future-thing,tools-used", "a type read by now still needs a rescan");
 }

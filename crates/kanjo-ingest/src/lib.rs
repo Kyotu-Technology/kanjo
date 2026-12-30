@@ -106,9 +106,29 @@ fn clear_titles(tx: &rusqlite::Connection) -> Result<()> {
     Ok(())
 }
 
+/// Set-aside rows of record types this version skips on purpose, counted by an older one.
+fn forget_noise(store: &Store) -> Result<()> {
+    let types: Vec<String> = store.read(|c| {
+        let mut stmt = c.prepare("SELECT DISTINCT record_type FROM quarantine WHERE reason = ?1")?;
+        let rows = stmt.query_map([record::UNKNOWN_TYPE], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    })?;
+    let noise: Vec<String> = types.into_iter().filter(|t| record::is_noise(t)).collect();
+    if noise.is_empty() {
+        return Ok(());
+    }
+    store.write(|tx| {
+        for t in &noise {
+            tx.execute("DELETE FROM quarantine WHERE record_type = ?1 AND reason = ?2", [t.as_str(), record::UNKNOWN_TYPE])?;
+        }
+        Ok(())
+    })
+}
+
 impl Ingestor {
     /// Loads the active price table and the session-title setting from the store.
-    /// With titles off, titles stored earlier are cleared.
+    /// With titles off, titles stored earlier are cleared. Set-aside counts of
+    /// record types known by now are dropped.
     pub fn new(store: Arc<Store>, paths: Paths) -> Result<Ingestor> {
         let prices = store.read(load_prices)?;
         let titles = Settings::load(&store)?.privacy.session_titles;
@@ -123,9 +143,16 @@ impl Ingestor {
                 )?)
             })?;
             if stored {
-                store.write(|tx| clear_titles(tx))?;
+                store.write(|tx| {
+                    // Read under the write lock: another process may have turned titles on meanwhile.
+                    if !Settings::load_in(tx)?.privacy.session_titles {
+                        clear_titles(tx)?;
+                    }
+                    Ok(())
+                })?;
             }
         }
+        forget_noise(&store)?;
         let stored: i64 = store.read(|c| Ok(c.query_row("SELECT count(*) FROM requests", [], |r| r.get(0))?))?;
         Ok(Ingestor {
             store,
