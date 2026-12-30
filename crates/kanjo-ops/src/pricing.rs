@@ -109,7 +109,7 @@ mod tests {
     }
 
     fn keypair() -> (String, minisign::SecretKey) {
-        let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let kp = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
         (kp.pk.to_base64(), kp.sk)
     }
 
