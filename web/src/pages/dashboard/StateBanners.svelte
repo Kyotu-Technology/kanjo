@@ -3,6 +3,8 @@
   import { modelLabel } from '../../lib/charts/series';
   import { fmt, t, tn } from '../../lib/i18n/index.svelte';
   import ConnectPanel from '../../lib/shell/ConnectPanel.svelte';
+  import { connectState } from '../../lib/shell/onboarding';
+  import { app } from '../../lib/stores/app.svelte';
   import Banner from '../../lib/ui/Banner.svelte';
   import Button from '../../lib/ui/Button.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
@@ -26,7 +28,7 @@
       progress={ingest.files_total ? ingest.files_done / ingest.files_total : 0}
     />
   {/if}
-  {#if hasData && !o.data.statusline_connected}
+  {#if hasData && connectState(app.demo, o.data.statusline_connected) === 'open'}
     <Banner icon="plug" title={t('dashboard.states.no_statusline_title')} body={t('dashboard.states.no_statusline_body')}>
       {#snippet action()}
         <Button variant="primary" icon="plug" onclick={() => (connectOpen = true)}>{t('dashboard.states.no_statusline_action')}</Button>

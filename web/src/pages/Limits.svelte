@@ -5,7 +5,8 @@
   import ConnectPanel from '../lib/shell/ConnectPanel.svelte';
   import { runExport } from '../lib/shell/actions';
   import { usePageExport, type PageExport } from '../lib/shell/exports.svelte';
-  import { api } from '../lib/stores/app.svelte';
+  import { connectState } from '../lib/shell/onboarding';
+  import { api, app } from '../lib/stores/app.svelte';
   import { describeError } from '../lib/stores/app.svelte';
   import Banner from '../lib/ui/Banner.svelte';
   import Button from '../lib/ui/Button.svelte';
@@ -27,6 +28,7 @@
   const cur = $derived(d?.current);
   const official = $derived(!!cur && (!!cur.five_hour || !!cur.seven_day));
   const metered = $derived(official || !!cur?.spend);
+  const canConnect = $derived(connectState(app.demo, metered) === 'open');
   const r = $derived(limits.refreshing);
   let connectOpen = $state(false);
   const exp: PageExport = { kind: 'json', name: 'limits', data: async () => limits.data ?? api().limits() };
@@ -59,12 +61,12 @@
   </div>
 {:else if !metered && !cur.estimate && !d.blocks.length}
   <Card>
-    <EmptyState icon="limits" title={t('pages.limits.none_title')} body={t('pages.limits.none_body')} action={connectAction} />
+    <EmptyState icon="limits" title={t('pages.limits.none_title')} body={t('pages.limits.none_body')} action={canConnect ? connectAction : undefined} />
   </Card>
 {:else}
   {#if official}
     <Answer limits={cur} />
-  {:else if !cur.spend}
+  {:else if canConnect}
     <div class="banner">
       <Banner icon="plug" title={t('pages.limits.estimate.connect_title')} body={t('pages.limits.estimate.connect_body')} action={connectAction} />
     </div>
