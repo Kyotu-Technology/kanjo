@@ -20,6 +20,7 @@ mod transcript;
 mod watch;
 
 pub use cache::{cache_from_transcript, has_remote_control};
+pub use discover::count_transcripts;
 pub use kanjo_core::api::{IngestStatus, Transcript, TranscriptMessage};
 pub use transcript::{read_transcript, MAX_TEXT_CHARS};
 pub use watch::WatchHandle;

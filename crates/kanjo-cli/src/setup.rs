@@ -218,30 +218,6 @@ fn exe(lang: Lang) -> CliResult<PathBuf> {
     })
 }
 
-/// (projects, main transcripts) under `<claude>/projects`.
-fn count_transcripts(projects: &Path) -> (usize, usize) {
-    let Ok(dirs) = std::fs::read_dir(projects) else { return (0, 0) };
-    let mut n_projects = 0;
-    let mut n_files = 0;
-    for dir in dirs.flatten() {
-        if !dir.file_type().is_ok_and(|t| t.is_dir()) {
-            continue;
-        }
-        let files = std::fs::read_dir(dir.path())
-            .map(|it| {
-                it.flatten()
-                    .filter(|f| f.path().extension().is_some_and(|e| e == "jsonl") && f.file_type().is_ok_and(|t| t.is_file()))
-                    .count()
-            })
-            .unwrap_or(0);
-        if files > 0 {
-            n_projects += 1;
-            n_files += files;
-        }
-    }
-    (n_projects, n_files)
-}
-
 fn service_kind(lang: Lang) -> &'static str {
     match std::env::consts::OS {
         "linux" => lang.t("a systemd user service", "usługa użytkownika systemd"),
@@ -264,7 +240,7 @@ pub fn up(app: &mut App, yes: bool, no_open: bool, no_hooks: bool, no_service: b
             .into(),
         ));
     }
-    let (projects, transcripts) = count_transcripts(&app.paths.claude_projects());
+    let (projects, transcripts) = kanjo_ingest::count_transcripts(&app.paths.claude_projects());
     let status = kanjo_setup::claude::status(&app.paths, &app.config)?;
     out(&app.bold(lang.t("Kanjo found:", "Kanjo znalazło:")));
     out(&tr!(lang, "  Claude Code in {}", "  Claude Code w katalogu {}", claude.display()));

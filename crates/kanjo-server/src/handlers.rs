@@ -428,6 +428,7 @@ async fn system(State(s): State<AppState>, ApiQuery(q): ApiQuery) -> ApiResult<S
         let exe = if i.demo { None } else { kanjo_setup::current_exe().ok() };
         let mut input = kanjo_setup::doctor::DoctorInput::new(&i.paths, &config, ctx.now);
         input.exe = exe.as_deref();
+        input.transcripts = kanjo_ingest::count_transcripts(&i.paths.claude_projects());
         input.database = Some(database.clone());
         input.last_statusline_at = data.last_statusline_at;
         input.pricing = Some(pricing.clone());

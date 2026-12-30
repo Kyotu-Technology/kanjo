@@ -167,6 +167,7 @@ pub fn doctor(app: &mut App) -> CliResult<()> {
     let service = kanjo_setup::service::status();
     let input = DoctorInput {
         exe: exe.as_deref(),
+        transcripts: kanjo_ingest::count_transcripts(&app.paths.claude_projects()),
         database,
         database_error,
         last_statusline_at,

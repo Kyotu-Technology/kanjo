@@ -661,6 +661,19 @@ async fn installation() -> (Fx, Paths) {
 }
 
 #[tokio::test]
+async fn the_system_page_counts_transcripts_as_the_importer_does() {
+    let (fx, paths) = installation().await;
+    let project = paths.claude_projects().join("-work-shop");
+    let workflow = project.join("s-1/subagents/workflows/wf-1");
+    std::fs::create_dir_all(&workflow).unwrap();
+    for file in [project.join("s-1.jsonl"), workflow.join("agent-b2.jsonl"), workflow.join("journal.jsonl")] {
+        std::fs::write(file, "").unwrap();
+    }
+    let system: SystemInfo = fx.get("/api/v1/system?lang=en").await;
+    assert_eq!(system.checks.iter().find(|c| c.id == "projects").unwrap().detail, "2 transcripts in 1 project");
+}
+
+#[tokio::test]
 async fn the_keepalive_route_sets_keep_warm_and_its_default_hours() {
     let (fx, paths) = installation().await;
     let uri = "/api/v1/system/keepalive";

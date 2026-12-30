@@ -2,6 +2,7 @@
 //! projects and sessions. Nothing outside that directory is ever opened, and
 //! symbolic links are not followed.
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -99,6 +100,13 @@ pub(crate) fn walk(projects: &Path) -> Vec<Found> {
         }
     }
     out
+}
+
+/// (projects, transcripts) the importer reads under `projects`, subagent transcripts included.
+pub fn count_transcripts(projects: &Path) -> (usize, usize) {
+    let found = walk(projects);
+    let keys: HashSet<&str> = found.iter().map(|f| f.target.project_key.as_str()).collect();
+    (keys.len(), found.len())
 }
 
 fn dirs(parent: &Path) -> Vec<PathBuf> {
