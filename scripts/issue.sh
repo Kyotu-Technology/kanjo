@@ -168,8 +168,12 @@ land() {
 	fi
 
 	# Every check is green here, so gh merges at once; if GitHub still holds the
-	# pull request back, --auto leaves the merge to it.
-	gh pr merge "$pr" --squash --auto --match-head-commit "$head"
+	# pull request back, --auto leaves the merge to it. GitHub refuses --auto on
+	# a pull request it reports as clean; that one is merged directly.
+	err=$(gh pr merge "$pr" --squash --auto --match-head-commit "$head" 2>&1 >/dev/null) || case $err in
+	*"Pull request is in clean status"*) gh pr merge "$pr" --squash --match-head-commit "$head" ;;
+	*) die "$err" ;;
+	esac
 	tries=0
 	until [ "$(gh pr view "$pr" --json state --jq .state)" = MERGED ]; do
 		tries=$((tries + 1))
