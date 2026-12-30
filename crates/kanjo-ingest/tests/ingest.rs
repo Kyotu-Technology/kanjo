@@ -462,6 +462,33 @@ fn titles_turned_off_by_another_ingestor_are_not_written_again() {
 }
 
 #[test]
+fn titles_turned_on_while_an_ingestor_starts_are_kept() {
+    let e = env();
+    e.titles(true);
+    e.ing.backfill(&|_| {}).unwrap();
+    let mut s = kanjo_core::settings::Settings::load(&e.store).unwrap();
+    s.privacy.session_titles = false;
+    s.save(&e.store).unwrap();
+    s.privacy.session_titles = true;
+    std::thread::scope(|scope| {
+        e.store
+            .write(|tx| {
+                s.save_in(tx)?;
+                scope.spawn(|| Ingestor::new(e.store.clone(), e.paths.clone()).unwrap());
+                // Long enough for the new ingestor to read titles as off and wait to clear them.
+                std::thread::sleep(Duration::from_millis(500));
+                Ok(())
+            })
+            .unwrap();
+    });
+    assert_eq!(
+        e.q::<Option<String>>(&format!("SELECT title FROM sessions WHERE id = '{A}'")),
+        Some("Refactor the invented checkout".into())
+    );
+    assert_eq!(e.q::<i64>("SELECT count(*) FROM settings WHERE key = 'titles:rescanned'"), 1);
+}
+
+#[test]
 fn config_fingerprints_baseline_then_changes() {
     let e = env_with(false);
     let claude = e.paths.claude_dir.clone();

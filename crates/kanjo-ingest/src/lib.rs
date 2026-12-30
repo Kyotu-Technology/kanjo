@@ -143,7 +143,13 @@ impl Ingestor {
                 )?)
             })?;
             if stored {
-                store.write(|tx| clear_titles(tx))?;
+                store.write(|tx| {
+                    // Read under the write lock: another process may have turned titles on meanwhile.
+                    if !Settings::load_in(tx)?.privacy.session_titles {
+                        clear_titles(tx)?;
+                    }
+                    Ok(())
+                })?;
             }
         }
         forget_noise(&store)?;

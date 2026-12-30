@@ -14,6 +14,7 @@ All notable changes to this project are documented in this file. The format foll
 - Status line in chain mode: a status line command that runs `kanjo statusline` itself no longer starts an endless loop. Installing the integration saved such a wrapper script as the previous status line, Kanjo and the script then ran each other, and every refresh added thousands of processes that outlived the 2-second limit. The inner run now prints only Kanjo's line.
 - A chained status line command that passes the 2-second limit is ended together with the processes it started, not only its shell.
 - `kanjo doctor` and the System page no longer report four harmless record types of newer Claude Code versions (`api-request-route`, `call-started`, `denial-counts`, `declined-call`) as unrecognised. They carry no usage and are skipped; counts an older version stored are removed when the server starts or `kanjo import` runs.
+- Session titles turned on while another Kanjo process, such as `kanjo import`, was starting are no longer cleared by it.
 
 ## [0.4.0] - 2026-12-22
 
