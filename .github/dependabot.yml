@@ -8,6 +8,14 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # openssl-src carries the OpenSSL that encrypts the database. Only other
+    # crates depend on it, and OpenSSL's advisories do not reach RustSec, so
+    # nothing else would move it. Dependabot does not hold the week for a crate
+    # that no manifest names.
+    allow:
+      - dependency-type: direct
+      - dependency-name: openssl-src
+        dependency-type: all
     cooldown:
       default-days: 7
     groups:
