@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- The database encryption is built from OpenSSL 4.1.1 instead of 3.6.3. Existing databases open as before.
+
 ## [0.5.0] - 2026-12-31
 
 ### Changed
