@@ -12,7 +12,7 @@
   let { icon = 'info', title, body, action, compact = false }: Props = $props();
 </script>
 
-<div class="empty" class:compact>
+<div class={['empty', { compact }]}>
   <span class="glyph"><Icon name={icon} size={compact ? 18 : 22} /></span>
   <div class="text">
     <p class="title">{title}</p>

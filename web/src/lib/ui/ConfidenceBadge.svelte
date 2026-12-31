@@ -15,7 +15,7 @@
 </script>
 
 <Tip text={help} label={compact ? label : undefined} class="conf-tip">
-  <span class="conf {confidence}" class:compact>
+  <span class={['conf', confidence, { compact }]}>
     <svg class="seal" viewBox="0 0 16 16" aria-hidden="true">
       {#if confidence === 'official'}
         <circle cx="8" cy="8" r="7" class="fill" />

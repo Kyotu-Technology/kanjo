@@ -31,7 +31,7 @@
 
 {#if sentence}
   <section class="answer" aria-labelledby="limits-answer">
-    <p id="limits-answer" class="sentence" class:urgent={f.kind === 'exhaust'}>
+    <p id="limits-answer" class={['sentence', { urgent: f.kind === 'exhaust' }]}>
       {#each sentence.split(MARK) as part, i (i)}{#if i > 0}<span class="nowrap">{limitName}</span>{/if}{part}{/each}
     </p>
     {#if support}<p class="support">{support}</p>{/if}

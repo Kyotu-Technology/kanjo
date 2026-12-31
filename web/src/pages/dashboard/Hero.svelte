@@ -39,9 +39,9 @@
   });
 </script>
 
-<section class="hero" class:solo={!limits.five_hour && !limits.seven_day} aria-labelledby="forecast">
+<section class={['hero', { solo: !limits.five_hour && !limits.seven_day }]} aria-labelledby="forecast">
   <div class="text">
-    <p id="forecast" class="sentence" class:urgent={f.kind === 'exhaust'}>
+    <p id="forecast" class={['sentence', { urgent: f.kind === 'exhaust' }]}>
       {#each sentence.split(MARK) as part, i (i)}{#if i > 0}<span class="nowrap">{limitName(f.kind === 'exhaust' || f.kind === 'lasts' ? f.window : 'seven_day')}</span>{/if}{part}{/each}
     </p>
     {#if support}<p class="support">{support}</p>{/if}

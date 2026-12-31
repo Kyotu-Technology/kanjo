@@ -46,7 +46,7 @@
   {#if demo}
     <p class="note"><Icon name="info" size={16} /><span>{t('system.ingest.demo')}</span></p>
   {:else}
-    <p class="watch" class:off={!s.watcher_running}>
+    <p class={['watch', { off: !s.watcher_running }]}>
       <Icon name={s.watcher_running ? 'dot' : 'warning'} size={16} strokeWidth={2.4} />
       {s.watcher_running ? t('system.ingest.watching') : t('system.ingest.not_watching')}
     </p>
@@ -60,7 +60,7 @@
       <p class="hint">{t('system.ingest.progress', { done: fmt.number(s.files_done), total: fmt.number(s.files_total), bytes: bytes(s.bytes_done) })}</p>
     </div>
   {/if}
-  <dl class="stats" class:two={demo}>
+  <dl class={['stats', { two: demo }]}>
     {#if !demo}<div><dt>{t('system.ingest.files')}</dt><dd class="num">{fmt.number(s.files_done)} / {fmt.number(s.files_total)}</dd></div>{/if}
     <div><dt>{t('system.ingest.requests')}</dt><dd class="num">{tn('units.requests', s.requests_stored)}</dd></div>
     <div><dt>{t('system.ingest.last')}</dt><dd>{last ? fmt.ago(last) : t('system.ingest.never')}</dd></div>

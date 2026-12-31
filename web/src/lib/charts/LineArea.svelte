@@ -94,7 +94,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <svg {width} {height} role="img" aria-label={label} tabindex="0" onpointermove={onMove} onpointerleave={() => (hover = null)} onkeydown={onKey} onblur={() => (hover = null)}>
     {#each ticks as tv (tv)}
-      <line class="grid" class:base={tv === 0} x1={M.left} x2={M.left + plotW} y1={sy(tv)} y2={sy(tv)} />
+      <line class={['grid', { base: tv === 0 }]} x1={M.left} x2={M.left + plotW} y1={sy(tv)} y2={sy(tv)} />
       <text class="ytick" x={M.left - 8} y={sy(tv)} dy="0.32em" text-anchor="end">{format(tv)}</text>
     {/each}
     {#if reference}
@@ -108,7 +108,7 @@
     {#if tip}
       <line class="cross" x1={tip.x} x2={tip.x} y1={M.top} y2={M.top + plotH} />
       {#each series as s (s.key)}
-        {@const pt = s.points.find((q) => q.x === tip.xv)}
+        {const pt = $derived(s.points.find((q) => q.x === tip.xv))}
         {#if pt}<circle cx={sx(pt.x)} cy={sy(pt.y)} r="4.5" fill={s.color} class="dot" />{/if}
       {/each}
     {/if}

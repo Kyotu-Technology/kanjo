@@ -24,7 +24,7 @@
 </script>
 
 <Card title={t('dashboard.limits.title')} {refreshing}>
-  <div class="meters" class:three={cols === 3} class:one={cols === 1}>
+  <div class={['meters', { three: cols === 3, one: cols === 1 }]}>
     {#each rows as r (r.key)}
       <div class="col">
         <LimitMeter name={r.name} window={r.w} windowMs={r.ms} />

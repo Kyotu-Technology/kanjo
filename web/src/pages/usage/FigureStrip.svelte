@@ -9,7 +9,7 @@
   let { label, children, refreshing = false }: Props = $props();
 </script>
 
-<section class="strip" class:refreshing aria-label={label}>
+<section class={['strip', { refreshing }]} aria-label={label}>
   {@render children()}
 </section>
 

@@ -19,7 +19,7 @@
 <Card title={t('cache.kinds.title')} subtitle={t('cache.kinds.subtitle')} {refreshing}>
   <ul class="kinds">
     {#each groups as g (g.kind)}
-      {@const p = partOf(g)}
+      {const p = $derived(partOf(g))}
       <li>
         <div class="head">
           <h3>{tk(`cache.kinds.kind.${g.kind}`)}</h3>

@@ -15,7 +15,7 @@
   <div class="cols">
     <div>
       <h3 class="subhead">{t('system.data.encryption')}</h3>
-      <p class="lock" class:off={!db.encrypted && !d.demo} class:demo={!db.encrypted && d.demo}>
+      <p class={['lock', { off: !db.encrypted && !d.demo, demo: !db.encrypted && d.demo }]}>
         <Icon name={db.encrypted ? 'lock' : d.demo ? 'info' : 'warning'} size={18} />
         <span>{db.encrypted ? t('system.data.encrypted') : t('system.data.not_encrypted')}</span>
       </p>

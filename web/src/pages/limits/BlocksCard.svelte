@@ -61,13 +61,13 @@
         {:else if col.key === 'end'}
           {fmt.time(b.end)}
         {:else if col.key === 'kind'}
-          <span class="kind"><span class="sw" class:inferred={!b.anchored} aria-hidden="true"></span>{b.anchored ? t('pages.limits.timeline.kind_anchored') : t('pages.limits.timeline.kind_inferred')}</span>
+          <span class="kind"><span class={['sw', { inferred: !b.anchored }]} aria-hidden="true"></span>{b.anchored ? t('pages.limits.timeline.kind_anchored') : t('pages.limits.timeline.kind_inferred')}</span>
         {:else if col.key === 'peak'}
           {#if b.peak_pct === null}<span class="quiet">{t('pages.limits.timeline.no_peak')}</span>{:else}{fmt.pct(b.peak_pct)}{/if}
         {:else if col.key === 'requests'}
           {fmt.number(b.usage.requests)}
         {:else if col.key === 'projects' || col.key === 'models'}
-          {@const list = topRows(col.key === 'projects' ? b.by_project : b.by_model)}
+          {const list = $derived(topRows(col.key === 'projects' ? b.by_project : b.by_model))}
           <span class="split">
             {#each list.top as r (r.key)}
               <span title={col.key === 'models' ? modelTitle(r.key) : undefined}>{col.key === 'models' ? modelLabel(r.key) : r.label} <span class="amt">{fmt.money(r.usage.cost_usd)}</span></span>

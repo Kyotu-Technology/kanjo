@@ -25,8 +25,7 @@
     <p class="big">{t('pages.session.ctx.used', { pct: fmt.pct(pct) })}</p>
     <p class="sub">{t('pages.session.ctx.of', { used: fmt.compact(Math.round((pct / 100) * size)), size: fmt.compact(size) })}</p>
     <div
-      class="meter"
-      class:high
+      class={['meter', { high }]}
       role="meter"
       aria-valuemin={0}
       aria-valuemax={100}
@@ -38,7 +37,7 @@
     </div>
     <p class="scale"><span>0</span><span>{fmt.compact(size)}</span></p>
     <p class="thl"><span class="tick" aria-hidden="true"></span>{t('pages.session.ctx.threshold', { pct: fmt.pct(threshold) })}</p>
-    <p class="state" class:warn={high}>
+    <p class={['state', { warn: high }]}>
       <Icon name={high ? 'warning' : 'check'} size={16} />
       {high ? t('pages.session.ctx.high') : t('pages.session.ctx.ok')}
     </p>

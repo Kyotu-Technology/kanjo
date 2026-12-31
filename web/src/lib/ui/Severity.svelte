@@ -12,7 +12,7 @@
 
 <span class="sev {severity}" title={t(`pages.alerts.severity.${severity}`)}>
   <Icon name={severity === 'critical' ? 'critical' : severity === 'warning' ? 'warning' : 'info'} size={18} />
-  <span class:sr-only={!showLabel}>{t(`pages.alerts.severity.${severity}`)}</span>
+  <span class={{ 'sr-only': !showLabel }}>{t(`pages.alerts.severity.${severity}`)}</span>
 </span>
 
 <style>

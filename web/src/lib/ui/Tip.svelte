@@ -61,7 +61,7 @@
 >
   {@render children()}
 </button>
-<div bind:this={tip} {id} role="tooltip" class="tip" class:open style="top:{pos.top}px;left:{pos.left}px">{text}</div>
+<div bind:this={tip} {id} role="tooltip" class={['tip', { open }]} style="top:{pos.top}px;left:{pos.left}px">{text}</div>
 
 <style>
   .tip-trigger {

@@ -87,7 +87,7 @@
     <DataTable caption={t('pages.usage.breakdown')} {rows} {columns} rowKey={(r) => r.key} bind:sortKey bind:sortDir dense>
       {#snippet cell(r, col)}
         {#if col.key === 'label'}
-          {@const link = linkFor(r)}
+          {const link = $derived(linkFor(r))}
           {#if link}<a href={link} title={shown === 'model' ? modelTitle(r.key) : undefined}>{rowLabel(shown, r)}</a>{:else}<span title={shown === 'model' ? modelTitle(r.key) : undefined}>{rowLabel(shown, r)}</span>{/if}
         {:else if col.key === 'requests'}{fmt.number(r.usage.requests)}
         {:else if col.key === 'tokens'}{fmt.compact(tokens(r))}

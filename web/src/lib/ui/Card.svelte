@@ -19,7 +19,7 @@
   const headingId = $derived(id ?? `card-${uid}`);
 </script>
 
-<section class="card {cls}" class:flush aria-labelledby={title ? headingId : undefined} aria-busy={refreshing || undefined}>
+<section class={['card', cls, { flush }]} aria-labelledby={title ? headingId : undefined} aria-busy={refreshing || undefined}>
   {#if title || actions}
     <header class="head">
       <div class="titles">
@@ -29,7 +29,7 @@
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
     </header>
   {/if}
-  <div class="body" class:refreshing>
+  <div class={['body', { refreshing }]}>
     {@render children()}
   </div>
   {#if footer}<footer class="foot">{@render footer()}</footer>{/if}

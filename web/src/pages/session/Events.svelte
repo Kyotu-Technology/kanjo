@@ -54,7 +54,7 @@
   {:else}
     <ol class="tl">
       {#each items as it, i (i)}
-        <li class:quiet={it.quiet}>
+        <li class={{ quiet: it.quiet }}>
           <span class="time">{fmt.time(it.ts)}</span>
           <span class="dot" aria-hidden="true"></span>
           <span class="what">

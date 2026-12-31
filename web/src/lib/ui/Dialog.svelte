@@ -47,7 +47,7 @@
 >
   {#if open}
     <div class="inner">
-      <header class:sr-only={hideTitle}>
+      <header class={{ 'sr-only': hideTitle }}>
         <h2 id="dlg-{uid}">{title}</h2>
         {#if description}<p id="dlg-d-{uid}" class="desc">{description}</p>{/if}
       </header>

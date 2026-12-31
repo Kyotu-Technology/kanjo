@@ -120,15 +120,12 @@
         {#each ticks as h (h)}<span class="grid" style="left:{(h / 24) * 100}%" aria-hidden="true"></span>{/each}
         {#each row.segs as s (s.key)}
           {#if s.future}
-            <span class="seg future" class:cutL={s.cutL} class:cutR={s.cutR} style="left:{s.left}%;width:{s.width}%" aria-hidden="true"></span>
+            <span class={['seg future', { cutL: s.cutL, cutR: s.cutR }]} style="left:{s.left}%;width:{s.width}%" aria-hidden="true"></span>
           {:else}
+            {const lvl = $derived(level(s.block))}
             <button
               type="button"
-              class="seg l{level(s.block)}"
-              class:inferred={!s.block.anchored}
-              class:cutL={s.cutL}
-              class:cutR={s.cutR}
-              class:on={active?.b === s.block}
+              class={['seg', `l${lvl}`, { inferred: !s.block.anchored, cutL: s.cutL, cutR: s.cutR, on: active?.b === s.block }]}
               style="left:{s.left}%;width:{s.width}%"
               tabindex={s.first ? 0 : -1}
               aria-label={describe(s.block)}

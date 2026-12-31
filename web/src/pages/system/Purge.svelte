@@ -83,7 +83,7 @@
     <legend class="label-text">{t('system.purge.choose')}</legend>
     <div class="modes">
       {#each MODES as m (m)}
-        <label class="mode" class:selected={mode === m} class:danger={m === 'everything'}>
+        <label class={['mode', { selected: mode === m, danger: m === 'everything' }]}>
           <input type="radio" name="purge-{uid}" value={m} checked={mode === m} onchange={() => (mode = m)} />
           <span class="name">{t(`system.purge.${m}`)}</span>
           <span class="help">{t(`system.purge.${m}_help`)}</span>
@@ -129,24 +129,24 @@
     <h3 class="h">{t('system.purge.removes')}</h3>
     <p class="what">
       {#if mode === 'project' && project}
-        {@const [a, b] = around((m) =>
+        {const [a, b] = $derived(around((m) =>
           t('system.purge.removes_project', {
             name: project.name,
             sessions: tn('units.sessions', project.sessions),
             requests: tn('units.requests', project.usage_total.requests),
             cost: m,
           }),
-        )}
+        ))}
         {a}<Money usd={project.usage_total.cost_usd} confidence="lower_bound" size="sm" badge="seal" />{b}
       {:else if mode === 'session' && session}
-        {@const [a, b] = around((m) =>
+        {const [a, b] = $derived(around((m) =>
           t('system.purge.removes_session', {
             name: session.title ?? session.id,
             date: fmt.date(session.started_at),
             requests: tn('units.requests', session.usage.requests),
             cost: m,
           }),
-        )}
+        ))}
         {a}<Money usd={session.usage.cost_usd} confidence="lower_bound" size="sm" badge="seal" />{b}
       {:else if mode === 'before'}
         {t('system.purge.removes_before', { date: fmt.date(beforeTs, 'long') })}

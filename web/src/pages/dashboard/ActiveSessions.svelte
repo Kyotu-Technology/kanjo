@@ -55,7 +55,7 @@
           {fmt.time(s.started_at)}<span class="sub">{fmt.ago(s.last_at)}</span>
         {:else if col.key === 'context'}
           {#if s.context_pct !== null}
-            <span class="ctx" class:high={s.context_pct >= 85}>
+            <span class={['ctx', { high: s.context_pct >= 85 }]}>
               <span class="ctx-bar"><span style="width:{s.context_pct}%"></span></span>
               {fmt.pct(s.context_pct)}
             </span>
