@@ -17,18 +17,18 @@
 </script>
 
 {#if href}
-  <a class="btn {variant} {size} {cls}" class:icon-only={iconOnly} {href} aria-label={rest['aria-label']} title={rest.title ?? undefined}>
+  <a class={['btn', variant, size, cls, { 'icon-only': iconOnly }]} {href} aria-label={rest['aria-label']} title={rest.title ?? undefined}>
     {#if icon}<Icon name={icon} size={size === 'sm' ? 16 : 18} />{/if}
-    {#if children}<span class="label" class:sr-only={iconOnly}>{@render children()}</span>{/if}
+    {#if children}<span class={['label', { 'sr-only': iconOnly }]}>{@render children()}</span>{/if}
   </a>
 {:else}
-  <button class="btn {variant} {size} {cls}" class:icon-only={iconOnly} class:busy {type} disabled={disabled || busy} aria-busy={busy || undefined} {...rest}>
+  <button class={['btn', variant, size, cls, { 'icon-only': iconOnly, busy }]} {type} disabled={disabled || busy} aria-busy={busy || undefined} {...rest}>
     {#if busy}
       <span class="spinner" aria-hidden="true"></span>
     {:else if icon}
       <Icon name={icon} size={size === 'sm' ? 16 : 18} />
     {/if}
-    {#if children}<span class="label" class:sr-only={iconOnly}>{@render children()}</span>{/if}
+    {#if children}<span class={['label', { 'sr-only': iconOnly }]}>{@render children()}</span>{/if}
   </button>
 {/if}
 

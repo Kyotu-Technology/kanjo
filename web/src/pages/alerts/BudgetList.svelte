@@ -73,9 +73,9 @@
   {:else if budgets.length}
     <ul class="budgets">
       {#each budgets as b (b.id)}
-        {@const g = geometry(b)}
-        {@const over = b.projected_usd - b.amount_usd}
-        <li id="budget-{b.id}" class="budget {b.state}" class:paused={!b.enabled} class:hl={highlight === b.id} tabindex="-1">
+        {const g = $derived(geometry(b))}
+        {const over = $derived(b.projected_usd - b.amount_usd)}
+        <li id="budget-{b.id}" class={['budget', b.state, { paused: !b.enabled, hl: highlight === b.id }]} tabindex="-1">
           <div class="head">
             <h3>{b.name}</h3>
             {#if b.enabled}
@@ -111,7 +111,7 @@
             <span class="key"><span class="k-warn" aria-hidden="true"></span>{t('pages.alerts.budget.warn_mark', { pct: fmt.pct(b.warn_pct) })}</span>
             {#if b.enabled}<span class="key"><span class="k-proj" aria-hidden="true"></span>{t('pages.alerts.budget.projected_mark')}</span>{/if}
           </div>
-          <p class="pace" class:over={over > 0 && b.state !== 'exceeded'}>
+          <p class={['pace', { over: over > 0 && b.state !== 'exceeded' }]}>
             {#if over > 0 && b.state !== 'exceeded'}<Icon name="warning" size={15} />{/if}
             <span>
               {over > 0

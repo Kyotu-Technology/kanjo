@@ -17,7 +17,7 @@
 </script>
 
 <div class="banner {tone}" role={tone === 'warning' ? 'alert' : 'status'}>
-  <span class="glyph" class:spin={tone === 'progress'}><Icon name={glyph} size={20} /></span>
+  <span class={['glyph', { spin: tone === 'progress' }]}><Icon name={glyph} size={20} /></span>
   <div class="text">
     <p class="title">{title}</p>
     {#if body}<p class="body">{body}</p>{/if}

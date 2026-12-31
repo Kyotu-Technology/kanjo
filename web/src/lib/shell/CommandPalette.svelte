@@ -173,7 +173,7 @@
         <div role="group" aria-labelledby="pg-{grp.g}">
           <p class="group" id="pg-{grp.g}">{t(`palette.${grp.g}`)}</p>
           {#each grp.list as item (item.id)}
-            {@const idx = items.indexOf(item)}
+            {const idx = $derived(items.indexOf(item))}
             <div
               id="pi-{idx}"
               role="option"

@@ -31,7 +31,7 @@
     {#if items.length > 1}<p class="total">{t('pages.insights.mix.total', { value: fmt.money(total) })} <ConfidenceBadge confidence="estimate" compact /></p>{/if}
     <ul class="list">
       {#each items as m, i (i)}
-        {@const p = params(m)}
+        {const p = $derived(params(m))}
         <li>
           <div class="head">
             <h3>{clean(tk(`pages.insights.mix.name.${kind(m.code)}`, p))}</h3>

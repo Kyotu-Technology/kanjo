@@ -60,7 +60,7 @@
     />
   </form>
 {:else}
-  <button type="button" class="cell" class:empty={!project.client} onclick={start} aria-label={t('pages.projects.edit_client', { name: project.name })}>
+  <button type="button" class={['cell', { empty: !project.client }]} onclick={start} aria-label={t('pages.projects.edit_client', { name: project.name })}>
     <span>{project.client ?? t('pages.projects.assign')}</span>
     <Icon name={project.client ? 'pencil' : 'plus'} size={14} />
   </button>

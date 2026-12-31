@@ -43,7 +43,7 @@
   <button bind:this={btn} type="button" class="q" aria-expanded={open} aria-controls={id} aria-label={label ?? t('common.help')} onclick={() => (open = !open)}>
     <Icon name="help" size={16} />
   </button>
-  <div bind:this={panel} {id} class="panel" class:open style="top:{pos.top}px;left:{pos.left}px" role="note">{text}</div>
+  <div bind:this={panel} {id} class={['panel', { open }]} style="top:{pos.top}px;left:{pos.left}px" role="note">{text}</div>
 </span>
 
 <style>

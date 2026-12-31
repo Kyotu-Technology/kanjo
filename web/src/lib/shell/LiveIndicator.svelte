@@ -14,7 +14,7 @@
 <Tip text={help} label={compact ? label : undefined}>
   <span class="live {app.live}">
     <span class="dot" aria-hidden="true"></span>
-    <span class:sr-only={compact}>{label}</span>
+    <span class={{ 'sr-only': compact }}>{label}</span>
   </span>
 </Tip>
 

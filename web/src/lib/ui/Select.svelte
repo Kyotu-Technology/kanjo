@@ -16,7 +16,7 @@
 </script>
 
 <div class="field {size}">
-  <label for={id} class:sr-only={hideLabel}>{label}</label>
+  <label for={id} class={{ 'sr-only': hideLabel }}>{label}</label>
   <span class="wrap">
     <select
       {id}

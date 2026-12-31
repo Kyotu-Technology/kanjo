@@ -13,7 +13,7 @@
   let { children, confidence, refreshing = false }: Props = $props();
 </script>
 
-<div class="answer" class:refreshing aria-live="polite">
+<div class={['answer', { refreshing }]} aria-live="polite">
   <p>{@render children()}</p>
   {#if confidence}<span class="badge"><ConfidenceBadge {confidence} /></span>{/if}
 </div>

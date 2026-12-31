@@ -189,7 +189,7 @@
     {/if}
     {#if running}{tn('pages.sessions.answer_running', running)}{/if}
     {#if top.data?.items[0]}
-      {@const s = top.data.items[0]}
+      {const s = $derived(top.data.items[0])}
       <Rich text={t('pages.sessions.answer_top', { title: s.title ?? s.project, money: strong(fmt.money(s.usage.cost_usd)) })} />
     {/if}
   </Answer>

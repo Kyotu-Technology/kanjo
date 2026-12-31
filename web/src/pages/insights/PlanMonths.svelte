@@ -25,7 +25,7 @@
     </div>
   {/if}
   {#each months as m (m.month)}
-    {@const v = m.api_equivalent_usd}
+    {const v = $derived(m.api_equivalent_usd)}
     <div class="row" role="listitem">
       <span class="month">{monthLabel(m.month)}{#if m.month === thisMonth}<span class="partial">, {t('pages.insights.plan.partial')}</span>{/if}</span>
       <span class="track">

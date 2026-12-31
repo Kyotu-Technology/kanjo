@@ -34,11 +34,11 @@
 
 {#snippet part(icon: IconName, name: string, on: boolean, text: string, onLabel = t('system.connect.connected'), offLabel = t('system.connect.not_connected'))}
   <div class="part">
-    <span class="glyph" class:on aria-hidden="true"><Icon name={icon} size={18} /></span>
+    <span class={['glyph', { on }]} aria-hidden="true"><Icon name={icon} size={18} /></span>
     <div class="ptext">
       <p class="name">
         {name}
-        <span class="pill" class:on><Icon name={on ? 'check' : 'dot'} size={13} strokeWidth={2.4} />{on ? onLabel : offLabel}</span>
+        <span class={['pill', { on }]}><Icon name={on ? 'check' : 'dot'} size={13} strokeWidth={2.4} />{on ? onLabel : offLabel}</span>
       </p>
       <p class="desc">{text}</p>
     </div>

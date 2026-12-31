@@ -116,14 +116,14 @@
     onblur={() => (active = null)}
   >
     {#each ticks as tv (tv)}
-      <line class="grid" class:base={tv === 0} x1={M.left} x2={M.left + plotW} y1={y(tv)} y2={y(tv)} />
+      <line class={['grid', { base: tv === 0 }]} x1={M.left} x2={M.left + plotW} y1={y(tv)} y2={y(tv)} />
       <text class="ytick" x={M.left - 8} y={y(tv)} dy="0.32em" text-anchor="end">{axisFormat(tv)}</text>
     {/each}
     {#if marker !== undefined && marker >= 0 && marker < data.length}
       <line class="marker" x1={M.left + marker * band + band / 2} x2={M.left + marker * band + band / 2} y1={M.top} y2={M.top + plotH} />
     {/if}
     {#each bars as b (b.i)}
-      <g class="bar" class:dim={active !== null && active !== b.i}>
+      <g class={['bar', { dim: active !== null && active !== b.i }]}>
         {#each b.segs as s (s.key)}
           {#if s.last}
             <path d={roundedTop(s.x, s.y, barW, s.h)} fill={s.color} />

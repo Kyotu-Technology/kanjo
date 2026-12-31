@@ -48,7 +48,8 @@
       <div class="week">
         {#if ci + offset === 0}{#each Array.from({ length: lead }, (_, i) => i) as i (i)}<span class="pad"></span>{/each}{/if}
         {#each col as d (d.date)}
-          <span class="cell s{seqStep(d.cost_usd, max)}" class:on={active?.date === d.date} onpointerenter={() => (active = d)} onpointerleave={() => (active = null)} aria-hidden="true"></span>
+          {const step = $derived(seqStep(d.cost_usd, max))}
+          <span class={['cell', `s${step}`, { on: active?.date === d.date }]} onpointerenter={() => (active = d)} onpointerleave={() => (active = null)} aria-hidden="true"></span>
         {/each}
       </div>
     {/each}

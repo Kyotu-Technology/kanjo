@@ -48,7 +48,7 @@
     <DataTable caption={t('system.backups.title')} rows={list.data} {columns} rowKey={(b) => b.file + b.created_at} bind:sortKey bind:sortDir dense>
       {#snippet cell(b, col)}
         {#if col.key === 'file'}
-          <span class="file" class:fresh={fresh === b.file}><Icon name={isDb(b) ? 'system' : 'settings'} size={15} /><code>{b.file}</code></span>
+          <span class={['file', { fresh: fresh === b.file }]}><Icon name={isDb(b) ? 'system' : 'settings'} size={15} /><code>{b.file}</code></span>
           <span class="kind">{isDb(b) ? t('system.backups.kind_db') : t('system.backups.kind_settings')}</span>
         {:else if col.key === 'when'}{fmt.dateTime(b.created_at)}
         {:else}<span class="num">{bytes(b.size_bytes)}</span>{/if}

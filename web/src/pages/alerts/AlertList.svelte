@@ -50,8 +50,8 @@
     </div>
     <ul class="list">
       {#each items as a (a.id)}
-        {@const link = alertLink(a)}
-        <li class:read={a.acknowledged_at !== null}>
+        {const link = $derived(alertLink(a))}
+        <li class={{ read: a.acknowledged_at !== null }}>
           <div class="sev"><Severity severity={a.severity} showLabel /></div>
           <div class="text">
             <p class="title">{a.title}</p>

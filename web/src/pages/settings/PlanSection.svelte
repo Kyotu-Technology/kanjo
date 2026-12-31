@@ -53,12 +53,12 @@
       <legend class="label-text">{t('settings.plan.kind')}</legend>
       <div class="plans">
         {#each PLANS as p (p.kind)}
-          <label class="plan" class:selected={kind === p.kind}>
+          <label class={['plan', { selected: kind === p.kind }]}>
             <input type="radio" name="plan-{uid}" value={p.kind} checked={kind === p.kind} onchange={() => (kind = p.kind)} />
             <span class="name">{tk(`plan.${p.kind}`)}</span>
             <span class="price">
               {#if p.price !== null}
-                {@const [a, b] = around((m) => t(p.seat ? 'settings.plan.list_seat' : 'settings.plan.list_price', { price: m }))}
+                {const [a, b] = $derived(around((m) => t(p.seat ? 'settings.plan.list_seat' : 'settings.plan.list_price', { price: m })))}
                 {a}<Money usd={p.price} confidence="estimate" size="sm" badge="seal" />{b}
               {:else}
                 {t('settings.plan.no_list')}
@@ -91,7 +91,7 @@
         {#if touched && invalid}<p class="err" role="alert">{t('settings.plan.paid_invalid')}</p>{/if}
         <p class="hint" id="paid-h-{uid}">{t('settings.plan.paid_help')}</p>
         {#if paid !== null && !invalid && s.currency.code !== 'USD'}
-          {@const [a, b] = around((m) => t('settings.plan.paid_shown', { amount: m }))}
+          {const [a, b] = $derived(around((m) => t('settings.plan.paid_shown', { amount: m })))}
           <p class="hint shown">{a}<Money usd={paid} confidence="estimate" size="sm" badge="seal" />{b}</p>
         {/if}
       </div>

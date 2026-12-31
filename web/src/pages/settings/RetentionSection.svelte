@@ -69,7 +69,7 @@
   <form onsubmit={submit} novalidate>
     <ul class="list">
       {#each ROWS as r (r.key)}
-        {@const d = draft[r.key]}
+        {const d = $derived(draft[r.key])}
         {#if d}
           <li class="item">
             <div class="text">

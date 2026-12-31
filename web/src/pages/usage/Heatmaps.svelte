@@ -45,7 +45,7 @@
   ]);
 </script>
 
-<div class:two={!only}>
+<div class={{ two: !only }}>
   {#if only === 'year'}{:else if heat}
     <ChartCard title={t('pages.usage.when')} subtitle={t('pages.usage.when_sub')} refreshing={heatRefreshing}>
       {#snippet note()}

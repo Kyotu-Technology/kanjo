@@ -55,7 +55,7 @@
 <Card id="keepalive" title={t('settings.keepalive.title')} subtitle={t('settings.keepalive.subtitle')}>
   {#snippet actions()}<span class="beta">{t('settings.keepalive.beta')}</span>{/snippet}
   {#if hooks}
-    {@const h = hooks}
+    {const h = $derived(hooks)}
     {#if demo}<p class="note"><Icon name="info" size={16} /><span>{t('settings.keepalive.demo')}</span></p>{/if}
     <div class="rows">
       <Switch

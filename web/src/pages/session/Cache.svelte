@@ -37,7 +37,7 @@
       <p class="sub">{t('pages.session.cache.reused')}</p>
     </div>
     {#if c && c.warm !== null}
-      <p class="temp" class:cold={!c.warm}>
+      <p class={['temp', { cold: !c.warm }]}>
         <Icon name={c.warm ? 'clock' : 'info'} size={16} />
         <span>
           {c.warm && c.expires_at ? t('pages.session.cache.warm', { time: fmt.time(c.expires_at) }) : t('pages.session.cache.cold')}

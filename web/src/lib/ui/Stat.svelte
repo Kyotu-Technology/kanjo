@@ -35,7 +35,7 @@
   {#if delta !== undefined}
     <p class="delta {tone}">
       {#if dir === 'up' || dir === 'down'}
-        <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true" class:down={dir === 'down'}><path d="M5 1.5 9 8H1z" /></svg>
+        <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true" class={{ down: dir === 'down' }}><path d="M5 1.5 9 8H1z" /></svg>
       {/if}
       <span>{deltaText}</span>
     </p>

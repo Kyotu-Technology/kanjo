@@ -84,7 +84,7 @@
     <nav class="rail" aria-label={t('onboarding.label')}>
       <ol>
         {#each STEPS as s, i (s)}
-          <li class:current={i === index} class:done={i < index} aria-current={i === index ? 'step' : undefined}>
+          <li class={{ current: i === index, done: i < index }} aria-current={i === index ? 'step' : undefined}>
             <span class="num" aria-hidden="true">{#if i < index}<Icon name="check" size={14} strokeWidth={2.6} />{:else}{i + 1}{/if}</span>
             <span class="lbl">{t(`onboarding.steps.${s}`)}</span>
           </li>
@@ -102,7 +102,7 @@
         <fieldset class="choices">
           <legend>{t('onboarding.language.choose')}</legend>
           {#each LANGS as l (l)}
-            <label class="choice" class:selected={i18n.lang === l}>
+            <label class={['choice', { selected: i18n.lang === l }]}>
               <input type="radio" name="lang" value={l} checked={i18n.lang === l} onchange={() => setLanguage(l)} />
               <span class="choice-title" lang={l}>{t(`lang.${l}`)}</span>
               {#if i18n.lang === l}<Icon name="check" size={18} strokeWidth={2.4} class="tick" />{/if}
@@ -157,7 +157,7 @@
         <fieldset class="plans">
           <legend class="sr-only">{t('onboarding.plan.title')}</legend>
           {#each PLANS as p (p.kind)}
-            <label class="choice plan" class:selected={plan === p.kind}>
+            <label class={['choice plan', { selected: plan === p.kind }]}>
               <input type="radio" name="plan" value={p.kind} checked={plan === p.kind} onchange={() => (plan = p.kind)} />
               <span class="choice-title">{tk(`plan.${p.kind}`)}</span>
               <span class="choice-sub">

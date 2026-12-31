@@ -85,7 +85,7 @@
     {#if view === 'tokens'}
       <dl class="classes">
         {#each tokenSeries as s (s.key)}
-          {@const v = report.total.tokens[s.key as (typeof TOKEN_KEYS)[number]]}
+          {const v = $derived(report.total.tokens[s.key as (typeof TOKEN_KEYS)[number]])}
           <div class="cls">
             <dt>
               <span class="key" style="background:{s.color}"></span>{s.label}

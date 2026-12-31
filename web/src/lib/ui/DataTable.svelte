@@ -60,8 +60,8 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="scroll" role="region" aria-label={caption} tabindex="0">
-  <table class:dense>
-    <caption class:sr-only={hideCaption}>
+  <table class={{ dense }}>
+    <caption class={{ 'sr-only': hideCaption }}>
       {caption}{#if sortLabel}<span class="sr-only">, {t('chart.sorted_by', { column: sortLabel })}</span>{/if}
     </caption>
     <thead>
@@ -69,13 +69,12 @@
         {#each columns as col (col.key)}
           <th
             scope="col"
-            class:end={col.align === 'end'}
-            class:optional={col.optional}
+            class={{ end: col.align === 'end', optional: col.optional }}
             style:width={col.width}
             aria-sort={sortKey === col.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
           >
             {#if col.value}
-              <button type="button" class="sort" class:active={sortKey === col.key} onclick={() => toggle(col)}>
+              <button type="button" class={['sort', { active: sortKey === col.key }]} onclick={() => toggle(col)}>
                 <span>{col.label}</span>
                 {#if col.header}{@render col.header()}{/if}
                 <Icon name="chevron_down" size={14} class="dir {sortKey === col.key && sortDir === 'asc' ? 'up' : ''}" />
@@ -89,9 +88,9 @@
     </thead>
     <tbody>
       {#each sorted as row (rowKey(row))}
-        <tr class:clickable={!!onrowclick} onclick={onrowclick ? () => onrowclick(row) : undefined}>
+        <tr class={{ clickable: !!onrowclick }} onclick={onrowclick ? () => onrowclick(row) : undefined}>
           {#each columns as col (col.key)}
-            <td class:end={col.align === 'end'} class:optional={col.optional}>{@render cell(row, col)}</td>
+            <td class={{ end: col.align === 'end', optional: col.optional }}>{@render cell(row, col)}</td>
           {/each}
         </tr>
       {:else}

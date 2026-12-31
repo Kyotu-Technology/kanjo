@@ -29,10 +29,10 @@
     {#each rows as dow (dow)}
       <span class="day">{t(`chart.weekday_short.${DAY_KEYS[dow]}`)}</span>
       {#each Array.from({ length: 24 }, (_, h) => h) as hour (hour)}
-        {@const c = byKey.get(`${dow}-${hour}`)}
+        {const c = $derived(byKey.get(`${dow}-${hour}`))}
+        {const step = $derived(seqStep(c?.cost_usd ?? 0, max))}
         <span
-          class="cell s{seqStep(c?.cost_usd ?? 0, max)}"
-          class:on={active?.dow === dow && active?.hour === hour}
+          class={['cell', `s${step}`, { on: active?.dow === dow && active?.hour === hour }]}
           onpointerenter={() => (active = { dow, hour })}
           onpointerleave={() => (active = null)}
           aria-hidden="true"

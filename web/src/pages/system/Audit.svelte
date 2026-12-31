@@ -41,7 +41,7 @@
 
 <Card id="audit" title={t('system.audit.title')} subtitle={t('system.audit.subtitle')} refreshing={page.refreshing} flush>
   {#if d}
-    <p class="chain" class:bad={!d.chain_ok} role={d.chain_ok ? undefined : 'alert'}>
+    <p class={['chain', { bad: !d.chain_ok }]} role={d.chain_ok ? undefined : 'alert'}>
       <Icon name={d.chain_ok ? 'lock' : 'warning'} size={18} />
       <span>{d.chain_ok ? t('system.audit.chain_ok') : t('system.audit.chain_bad')}</span>
     </p>

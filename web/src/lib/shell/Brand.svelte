@@ -5,7 +5,7 @@
   let { compact = false }: Props = $props();
 </script>
 
-<span class="brand" class:compact>
+<span class={['brand', { compact }]}>
   <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
     <circle cx="16" cy="16" r="14.5" class="ring" />
     <path d="M9 20.5h14" class="rule" />

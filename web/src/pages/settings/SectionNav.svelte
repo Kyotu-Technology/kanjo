@@ -33,7 +33,7 @@
   <ul>
     {#each items as item (item.id)}
       <li>
-        <button type="button" class:active={current === item.id} aria-current={current === item.id ? 'true' : undefined} onclick={() => go(item.id)}>
+        <button type="button" class={{ active: current === item.id }} aria-current={current === item.id ? 'true' : undefined} onclick={() => go(item.id)}>
           <span>{item.label}</span>
           {#if item.badge}<span class="badge">{item.badge}</span>{/if}
         </button>

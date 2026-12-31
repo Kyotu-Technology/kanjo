@@ -65,7 +65,7 @@
   {:else if !c}
     <Skeleton lines={5} height="1.3em" />
   {:else}
-    {@const p = { period: t(`pages.usage.compare.cur_${period}`), previous: t(`pages.usage.compare.prev_${period}`), current: fmt.money(c.current.usage.cost_usd) }}
+    {const p = $derived({ period: t(`pages.usage.compare.cur_${period}`), previous: t(`pages.usage.compare.prev_${period}`), current: fmt.money(c.current.usage.cost_usd) })}
     <div class="cols">
     <div>
     <p class="lead">
@@ -109,7 +109,7 @@
                       <strong class="delta">{signed(d.delta_usd)}</strong>
                     </div>
                     <div class="bar" aria-hidden="true">
-                      <span class:neg={d.delta_usd < 0} style="width:{(Math.abs(d.delta_usd) / maxAbs) * 50}%"></span>
+                      <span class={{ neg: d.delta_usd < 0 }} style="width:{(Math.abs(d.delta_usd) / maxAbs) * 50}%"></span>
                     </div>
                     <span class="was">
                       {#if d.previous_usd < NOISE}{t('pages.usage.compare.new')}{:else if d.current_usd < NOISE}{t('pages.usage.compare.gone')}{:else}{t('pages.usage.compare.was', { value: fmt.money(d.previous_usd) })}{/if}

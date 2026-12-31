@@ -23,7 +23,7 @@
   );
 </script>
 
-<div class="spend {level}" class:compact>
+<div class={['spend', level, { compact }]}>
   <div class="head">
     <h3 class="name">{compact ? t('dashboard.limits.spend') : name}</h3>
     {#if !compact}<InlineHelp text={t('pages.limits.spend.help')} />{/if}
@@ -60,7 +60,7 @@
     <div class="foot">
       <span>{t('dashboard.limits.resets_in', { duration: fmt.duration(s.resets_at - i18n.now) })}</span>
     </div>
-    <p class="outlook" class:runs-out={s.will_exhaust}>
+    <p class={['outlook', { 'runs-out': s.will_exhaust }]}>
       {#if s.will_exhaust}<Icon name="warning" size={15} />{/if}{outlook}
     </p>
     <p class="body">{t('pages.limits.spend.body')}</p>

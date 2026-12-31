@@ -79,7 +79,7 @@
                 <p class="text">{m.text}</p>
               </details>
             {:else}
-              <p class="text" class:mono={m.kind === 'tool_use' || m.kind === 'tool_result'}>{m.text}</p>
+              <p class={['text', { mono: m.kind === 'tool_use' || m.kind === 'tool_result' }]}>{m.text}</p>
             {/if}
           </li>
         {/each}

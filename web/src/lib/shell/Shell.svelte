@@ -44,7 +44,7 @@
   <ul>
     {#each items as item (item.route)}
       <li>
-        <a href={href(item.path)} class:active={current === item.route} aria-current={current === item.route ? 'page' : undefined}>
+        <a href={href(item.path)} class={{ active: current === item.route }} aria-current={current === item.route ? 'page' : undefined}>
           <Icon name={item.icon} />
           <span>{t(item.label)}</span>
           {#if item.route === 'alerts' && app.unread > 0}<span class="count" aria-hidden="true">{app.unread}</span>{/if}
