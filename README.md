@@ -24,7 +24,7 @@
 </picture>
 <p align="center"><sub>Every figure in the screenshots is synthetic demo data from <code>kanjo demo</code>.</sub></p>
 
-| ~18 MB | 0 | 590 | 14 | 5 | 26 |
+| ~18 MB | 0 | 605 | 14 | 5 | 26 |
 | :---: | :---: | :---: | :---: | :---: | :---: |
 | one binary: collector, API and dashboard | outbound connections, checked by a zero-egress test in CI | Rust and web UI tests on every pull request and weekly on main | CI jobs on Ubuntu, macOS and Windows | release targets, each signed and shipped with SBOM and provenance | priced models; an unknown one is never guessed |
 
