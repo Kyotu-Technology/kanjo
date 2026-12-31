@@ -292,7 +292,8 @@ mod tests {
         assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
         store
             .read(|c| {
-                assert!(!c.prepare("PRAGMA cipher_integrity_check")?.exists([])?, "a page does not match its HMAC");
+                let pages: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+                assert_eq!(pages, "ok");
                 let requests: (i64, i64, i64) =
                     c.query_row("SELECT count(*), sum(input), sum(output) FROM requests", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
                 assert_eq!(requests, (5, 41, 265));
