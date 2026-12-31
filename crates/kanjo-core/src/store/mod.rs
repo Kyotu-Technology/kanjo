@@ -280,6 +280,27 @@ mod tests {
         assert_eq!(n, 1);
     }
 
+    /// Kanjo 0.1.0 (SQLCipher 4.20.0, OpenSSL 3.6.3) wrote the fixture with `KEY` by importing
+    /// `kanjo-ingest/tests/fixtures/claude`. Tests that write and read with one build cannot see
+    /// a new SQLCipher or OpenSSL change the file format.
+    #[test]
+    fn opens_an_encrypted_database_written_by_the_first_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kanjo.db");
+        std::fs::write(&path, include_bytes!("../../tests/fixtures/kanjo-0.1.0.sqlcipher")).unwrap();
+        let store = Store::open(&path, Some(DbKey::from_hex(KEY).unwrap()), None).unwrap();
+        assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+        store
+            .read(|c| {
+                assert!(!c.prepare("PRAGMA cipher_integrity_check")?.exists([])?, "a page does not match its HMAC");
+                let requests: (i64, i64, i64) =
+                    c.query_row("SELECT count(*), sum(input), sum(output) FROM requests", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                assert_eq!(requests, (5, 41, 265));
+                Ok(())
+            })
+            .unwrap();
+    }
+
     #[test]
     fn backup_is_encrypted_with_the_same_key() {
         let dir = tempfile::tempdir().unwrap();
