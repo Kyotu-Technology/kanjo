@@ -35,7 +35,7 @@ Its licence requires the following notice in binary redistributions:
 
 SQLite, on which SQLCipher is based, is in the public domain.
 
-OpenSSL 3, built from source by the openssl-src crate to provide the
+OpenSSL 4, built from source by the openssl-src crate to provide the
 cryptography used by SQLCipher.
 Copyright The OpenSSL Project Authors. All Rights Reserved.
 Licensed under the Apache License, Version 2.0.
