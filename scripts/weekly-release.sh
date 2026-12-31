@@ -158,10 +158,15 @@ cleanup() {
 	work=
 }
 
+# Needed after a merge too: GitHub keeps the branch when the workflow token merged.
+drop_branch() {
+	git push --quiet "$remote" --delete "$branch" || git push --quiet origin --delete "$branch" || true
+}
+
 # The exit trap from the push of $branch to $remote on.
 withdraw() {
 	[ -z "$pr" ] || gh pr close "$pr" || true
-	git push --quiet "$remote" --delete "$branch" || git push --quiet origin --delete "$branch" || true
+	drop_branch
 	cleanup
 }
 
@@ -183,6 +188,7 @@ propose() {
 	commit "$2"
 	git push --quiet origin "$branch"
 	trap withdraw EXIT
+	trap 'exit 130' INT TERM
 	signed=$(gh api "$API/git/commits" -f message="$2" -f tree="$(git rev-parse 'HEAD^{tree}')" -f "parents[]=$(git rev-parse HEAD^)" --jq .sha)
 	git fetch --quiet origin "$signed"
 	git checkout --quiet -B "$branch" "$signed"
@@ -206,6 +212,7 @@ run() {
 		"Opened by the Weekly release workflow: every commit since the last release is a dependency update by Dependabot or a workflow of this repository. It sets the version and the changelog section; the tag and the release follow the merge."
 	scripts/issue.sh land "$pr"
 	trap - EXIT
+	drop_branch
 	oid=$(gh pr view "$pr" --json mergeCommit --jq .mergeCommit.oid)
 	parent=$(gh api "$API/commits/$oid" --jq '.parents[0].sha')
 	# main may have moved while CI ran; whatever landed must pass the same test.
@@ -226,7 +233,8 @@ trial() {
 	set_version "$(next_patch "$(workspace_version)")"
 	propose weekly/trial "Trial of the weekly release; closed unmerged" "Opened by scripts/weekly-release.sh trial. It is closed without a merge."
 	tries=0
-	until state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus) && [ "$state" = CLEAN ]; do
+	# UNSTABLE is mergeable too: the pull request's own runs wait for approval.
+	until state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus) && { [ "$state" = CLEAN ] || [ "$state" = UNSTABLE ]; }; do
 		tries=$((tries + 1))
 		[ "$tries" -le 240 ] || {
 			gh pr view "$pr" --json statusCheckRollup --jq '.statusCheckRollup[] | "\(.workflowName // "")/\(.name // .context) \(.status // .state) \(.conclusion // "")"'
@@ -520,6 +528,7 @@ fix_main() {
 	propose "security/$(date -u +%Y-%m-%d)" "$title" "$body"
 	scripts/issue.sh land "$pr"
 	trap cleanup EXIT
+	drop_branch
 }
 
 fix() {
