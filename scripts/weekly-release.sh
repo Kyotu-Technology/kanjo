@@ -188,6 +188,7 @@ propose() {
 	commit "$2"
 	git push --quiet origin "$branch"
 	trap withdraw EXIT
+	trap 'exit 130' INT TERM
 	signed=$(gh api "$API/git/commits" -f message="$2" -f tree="$(git rev-parse 'HEAD^{tree}')" -f "parents[]=$(git rev-parse HEAD^)" --jq .sha)
 	git fetch --quiet origin "$signed"
 	git checkout --quiet -B "$branch" "$signed"
