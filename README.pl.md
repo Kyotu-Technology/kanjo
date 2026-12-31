@@ -24,7 +24,7 @@
 </picture>
 <p align="center"><sub>Wszystkie liczby na zrzutach ekranu to syntetyczne dane demo z <code>kanjo demo</code>. Zrzuty pokazują wersję angielską.</sub></p>
 
-| ~18 MB | 0 | 605 | 14 | 5 | 26 |
+| ~18 MB | 0 | 606 | 14 | 5 | 26 |
 | :---: | :---: | :---: | :---: | :---: | :---: |
 | jeden plik: kolektor, API i dashboard | połączeń wychodzących, czego pilnuje w CI test zerowego ruchu wychodzącego | testów Rusta i interfejsu webowego przy każdym pull requeście i co tydzień na main | zadań CI na Ubuntu, macOS i Windows | targetów wydań, każdy podpisany i wydany z SBOM i provenance | wycenionych modeli; ceny nieznanego nikt nie zgaduje |
 

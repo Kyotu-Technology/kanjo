@@ -4,9 +4,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-31
+
 ### Changed
 
-- The database encryption is built from OpenSSL 4.1.1 instead of 3.6.3. Existing databases open as before.
+- The database encryption is built from OpenSSL 4.1.1 instead of 3.6.3. Existing databases open as before. Otherwise Kanjo works the same as 0.5.0.
 
 ## [0.5.0] - 2026-12-31
 
