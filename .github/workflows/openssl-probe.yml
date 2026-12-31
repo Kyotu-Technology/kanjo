@@ -1,0 +1,31 @@
+name: OpenSSL probe
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  macos-intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cc --version && rustup toolchain install stable --profile minimal && rustup default stable && scripts/ci-web-stub.sh
+      - run: cargo build --locked -p kanjo --target x86_64-apple-darwin && target/x86_64-apple-darwin/debug/kanjo --version
+  musl-arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install stable --profile minimal --target aarch64-unknown-linux-musl && rustup default stable && scripts/ci-web-stub.sh
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends musl-tools
+          inc="$RUNNER_TEMP/musl-kernel-headers" && mkdir -p "$inc"
+          ln -s /usr/include/linux "$inc/linux" && ln -s /usr/include/asm-generic "$inc/asm-generic" && ln -s "/usr/include/$(gcc -print-multiarch)/asm" "$inc/asm"
+          export CC_aarch64_unknown_linux_musl=musl-gcc CFLAGS_aarch64_unknown_linux_musl="-isystem $inc"
+          cargo build --locked -p kanjo --target aarch64-unknown-linux-musl && target/aarch64-unknown-linux-musl/debug/kanjo --version
