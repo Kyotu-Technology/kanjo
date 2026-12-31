@@ -169,9 +169,10 @@ land() {
 
 	# Every check is green here, so gh merges at once; if GitHub still holds the
 	# pull request back, --auto leaves the merge to it. GitHub refuses --auto on
-	# a pull request it reports as clean; that one is merged directly.
+	# a pull request it reports as clean, or as unstable when only checks that are
+	# not required are missing; that one is merged directly.
 	err=$(gh pr merge "$pr" --squash --auto --match-head-commit "$head" 2>&1 >/dev/null) || case $err in
-	*"Pull request is in clean status"*) gh pr merge "$pr" --squash --match-head-commit "$head" ;;
+	*"Pull request is in clean status"* | *"Pull request is in unstable status"*) gh pr merge "$pr" --squash --match-head-commit "$head" ;;
 	*) die "$err" ;;
 	esac
 	tries=0
