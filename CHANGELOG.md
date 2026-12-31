@@ -19,6 +19,12 @@ All notable changes to this project are documented in this file. The format foll
 - `kanjo doctor` and the System page no longer report four harmless record types of newer Claude Code versions (`api-request-route`, `call-started`, `denial-counts`, `declined-call`) as unrecognised. They carry no usage and are skipped; counts an older version stored are removed when the server starts or `kanjo import` runs.
 - Session titles turned on while another Kanjo process, such as `kanjo import`, was starting are no longer cleared by it.
 
+## [0.4.1] - 2026-12-31
+
+### Security
+
+- Vulnerable or yanked dependencies updated: `zbus` 6.5.0 -> 6.10.0 ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724), [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740)). Otherwise Kanjo is the same as 0.4.0.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added
