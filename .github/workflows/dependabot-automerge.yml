@@ -2,9 +2,9 @@ name: Dependabot auto-merge
 
 # Arms auto-merge on Dependabot's minor and patch pull requests. GitHub then
 # merges them once the required checks of main have passed, so a red update
-# stays open. A major update waits for a person. Neither job checks out or runs
-# code of the pull request, and the job that holds the write token runs no
-# action at all.
+# stays open. A major update waits for a person, except an OpenSSL major that a
+# patch release of openssl-sys brings. Neither job checks out or runs code of
+# the pull request, and the job that holds the write token runs no action at all.
 on:
   pull_request:
 
