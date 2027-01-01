@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.2] - 2027-01-01
+
+### Security
+
+- Vulnerable or yanked dependencies updated: `zbus` 6.11.1 -> 6.12.0 ([RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752)). Otherwise Kanjo is the same as 0.5.1.
+
 ## [0.5.1] - 2026-12-31
 
 ### Changed
